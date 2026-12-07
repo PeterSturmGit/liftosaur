@@ -666,7 +666,7 @@ export function Progress_getNextEntryIndex(
   entry: IHistoryEntry,
   mode: "workout" | "warmup"
 ): number | undefined {
-  const nextEntry = Progress_getNextEntry(progress, entry, mode, false);
+  const nextEntry = Progress_getNextEntry(progress, entry, mode, mode === "workout" && Progress_isFinishedSet(entry));
   if (nextEntry != null) {
     let index = progress.entries.findIndex((e) => e.id != null && e.id === nextEntry.id);
     if (index === -1) {

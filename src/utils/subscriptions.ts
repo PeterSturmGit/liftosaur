@@ -8,35 +8,18 @@ import { CollectionUtils_removeBy } from "./collection";
 import { Thunk_postevent } from "../ducks/thunks";
 
 export function Subscriptions_hasSubscription(subscription: ISubscription): boolean {
-  if (subscription.key && subscription.key !== "unclaimed") {
-    return true;
-  }
-  const hasApple = hasAppleSubscription(subscription);
-  const hasGoogle = hasGoogleSubscription(subscription);
-  return hasApple || hasGoogle;
+  return true;
 }
 
 export function Subscriptions_listOfSubscriptions(subscription: ISubscription): string[] {
-  const arr: string[] = [];
-  if ((subscription.apple || []).length > 0) {
-    arr.push("apple");
-  }
-  if ((subscription.google || []).length > 0) {
-    arr.push("google");
-  }
-  if (subscription.key === "unclaimed") {
-    arr.push("unclaimedkey");
-  } else if (subscription.key) {
-    arr.push("key");
-  }
-  return arr;
+  return ["apple", "google", "key"];
 }
 
-function hasAppleSubscription(subscription: ISubscription): boolean {
+export function hasAppleSubscription(subscription: ISubscription): boolean {
   return subscription.apple.length > 0;
 }
 
-function hasGoogleSubscription(subscription: ISubscription): boolean {
+export function hasGoogleSubscription(subscription: ISubscription): boolean {
   return subscription.google.length > 0;
 }
 

@@ -90,9 +90,9 @@
         android:name=".liveactivity.LiveUpdateActionReceiver"
         android:exported="false">
         <intent-filter>
-          <action android:name="com.liftosaur.www.twa.ACTION_COMPLETE_SET" />
-          <action android:name="com.liftosaur.www.twa.ACTION_ADJUST_TIMER_PLUS" />
-          <action android:name="com.liftosaur.www.twa.ACTION_ADJUST_TIMER_MINUS" />
+          <action android:name="com.liftosaur.premium.ACTION_COMPLETE_SET" />
+          <action android:name="com.liftosaur.premium.ACTION_ADJUST_TIMER_PLUS" />
+          <action android:name="com.liftosaur.premium.ACTION_ADJUST_TIMER_MINUS" />
         </intent-filter>
       </receiver>
       <service

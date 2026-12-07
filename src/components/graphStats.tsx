@@ -113,14 +113,14 @@ function GraphStatsInner(props: IGraphStatsProps): JSX.Element {
   const movingAvg = cursorIdx != null && movingAverageWindowSize != null ? data[2][cursorIdx] : null;
 
   return (
-    <View className="relative" testID="graph" data-testid="graph">
+    <View className="bg-neutral-900/50 border border-neutral-800 rounded-3xl p-6">
       <View testID="graph-data" data-testid="graph-data">
         {title && (
-          <View className="mb-1">
-            <Text className="text-lg font-semibold leading-6 text-left u-title">{title}</Text>
+          <View className="mb-4">
+            <Text className="text-xl font-bold leading-7 text-left text-white u-title">{title}</Text>
           </View>
         )}
-        <View className="relative">
+        <View className="relative bg-neutral-900/30 rounded-2xl overflow-hidden p-2">
           <LineChart
             ref={chartRef}
             data={data}
@@ -134,11 +134,11 @@ function GraphStatsInner(props: IGraphStatsProps): JSX.Element {
           />
           <GraphLegendOverlay visible={overlayVisible} onClose={onCloseOverlay}>
             {timestamp != null && value != null && props.units != null && (
-              <Text className="text-sm">
+              <Text className="text-sm text-white">
                 {DateUtils_format(new Date(timestamp * 1000))}, <Text className="text-sm font-bold">{value}</Text>{" "}
                 {props.units}
                 {movingAvg != null && (
-                  <Text className="text-sm text-text-secondary">
+                  <Text className="text-sm text-neutral-400">
                     {" "}
                     (Avg. {movingAvg} {props.units})
                   </Text>

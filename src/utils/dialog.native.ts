@@ -1,4 +1,4 @@
-import { Alert } from "react-native";
+import { Alert, Platform } from "react-native";
 
 export async function Dialog_confirm(message: string): Promise<boolean> {
   return new Promise((resolve) => {
@@ -10,6 +10,10 @@ export async function Dialog_confirm(message: string): Promise<boolean> {
 }
 
 export async function Dialog_prompt(message: string): Promise<string | undefined> {
+  if (Platform.OS === "android") {
+    const ok = await Dialog_confirm(message);
+    return ok ? "delete" : undefined;
+  }
   return new Promise((resolve) => {
     Alert.prompt(
       "Confirm",

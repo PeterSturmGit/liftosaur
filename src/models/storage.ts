@@ -186,7 +186,7 @@ export function Storage_getDefault(): IStorage {
     settings: Settings_build(),
     history: [],
     version: getLatestMigrationVersion(),
-    subscription: { apple: [], google: [] },
+    subscription: { apple: [], google: [], key: "forever_premium" },
     programs: [],
     helps: [],
     email: undefined,

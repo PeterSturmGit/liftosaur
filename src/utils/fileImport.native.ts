@@ -12,11 +12,13 @@ export async function FileImport_pickFile(fileType: IFileImportType = "any"): Pr
         : fileType === "json"
           ? [types.json, types.plainText]
           : [types.allFiles];
-    const [result] = await pick({ type: acceptedTypes, allowMultiSelection: false });
-    if (!result?.uri) {
+    const [result] = await pick({ type: acceptedTypes, allowMultiSelection: false, copyTo: "cachesDirectory" });
+    const uri = result?.fileCopyUri || result?.uri;
+    if (!uri) {
       return undefined;
     }
-    return await RNFS.readFile(decodeURIComponent(result.uri), "utf8");
+    // Don't use decodeURIComponent, it breaks content:// URIs permissions
+    return await RNFS.readFile(uri, "utf8");
   } catch (e) {
     const err = e as { code?: string; message?: string };
     if (err.code === "DOCUMENT_PICKER_CANCELED" || err.code === "OPERATION_CANCELED") {

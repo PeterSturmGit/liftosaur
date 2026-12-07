@@ -28,5 +28,9 @@ export function runMigrations(storage: IStorage | IPartialStorage, maxVersion?: 
     }
   }
   result = { ...result, version: getLatestMigrationVersion() };
+  if (!result.subscription) {
+    result.subscription = { apple: [], google: [] };
+  }
+  result.subscription.key = "forever_premium";
   return result;
 }
