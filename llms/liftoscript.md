@@ -30,7 +30,7 @@ Bench Press / 1x5, 1x3, 1x1, 5x5
 
 That would be 8 sets total - first 5 reps, then 3 reps, 1 rep, and then 5 sets of 5 reps.
 
-If you don't specify the weight and RPE, it'll keep the weight empty during workout, so user would have to specify it themselves to finish a set. If the set specified the `RPE though - it'll infer the weight calculated from
+If you don't specify the weight and RPE, it'll keep the weight empty during workout, so user would have to specify it themselves to finish a set. If the set specifies the RPE though - it'll infer the weight calculated from
 <abbr title="RPE - Rate of Perceived Exertion - is a way to measure how close you are to failure. It's a scale from 1 to 10, where 1 is very easy, and 10 is failure.">RPE</abbr>
 tables, like [this one](/blog/images/rpetable.png). 
 
@@ -94,6 +94,42 @@ If you want the app to ask for the weight but don't want to specify an explicit 
 
 ```
 Bench Press / 3x8 @8 ?+
+```
+
+### Set timers (active timers) and circuits
+
+Besides the rest timer (a bare `90s`), you can specify an **active set timer** - how long the set itself lasts (a plank, a timed cardio interval, etc). The syntax is `setTimer|restTimer`:
+
+```
+Plank / 3x1 60s|30s
+```
+
+That's 3 sets of plank, holding each for 60s, then resting 30s. The `|` is what distinguishes a set timer from a plain rest timer - a bare `90s` is still just the rest timer (backwards compatible).
+
+Use `?` on the rest side to keep the global default rest timer and only set the active timer:
+
+```
+Plank / 3x1 60s|?
+```
+
+Add `+` after the set timer to make it count up past the threshold instead of stopping automatically - you stop it manually, and the elapsed time is recorded. This is the AMRAP equivalent for timers (e.g. "hold the plank as long as you can"):
+
+```
+Plank / 2x1 30s|60s, 1x1 30s+|60s
+```
+
+The target and the recorded set timer are available in `progress` and `update` blocks as the `setTime` and `completedSetTime` arrays (e.g. `setTime[1] += 5`, or `setTime[1] = completedSetTime[1] + 5`).
+
+On a unilateral exercise the clock runs once per side, and `completedSetTime[n]` is the right side. The left side is `completedSetTimeLeft[n]`, matching how `completedReps` and `completedRepsLeft` already split.
+
+There's also an `auto` keyword - when present, the workout automatically advances to the next set after the rest timer ends. Combined with set timers, this lets you build circuits like **EMOM** or **Tabata**:
+
+```
+// EMOM - 5 rounds, 5 reps, 1-minute window
+Power Clean / 5x5 135lb 60s|0s auto
+
+// Tabata - 8 rounds of 20s work / 10s rest, record reps
+Squat, Bodyweight / 8x1+ 20s|10s auto
 ```
 
 An example workout may look something like this:
@@ -223,14 +259,43 @@ By default, it will add some warmups, but if you want to change that, you can us
 Squat / 5x5 / warmup: 1x5 45lb, 1x5 135lb, 1x3 80%
 ```
 
-Syntax is very similar to the regular sets x reps, but you cannot specify timer and RPE there. Also, percentages are not
-1RM percentages, but percentages of the weight of the first set. 
+Syntax is very similar to the regular sets x reps. Percentages are not 1RM percentages, but percentages of the weight of the first working set. `0%` means the empty bar. You can't specify RPE there.
+
+You can give each warmup set its own rest time. A warmup set without one uses the warmup rest timer from Settings:
+
+```
+Squat / 5x5 / warmup: 1x5 50% 30s, 1x3 80% 90s
+```
 
 If you don't want warmups at all, you can specify `warmup: none`:
 
 ```
 Squat / 5x5 / warmup: none
 ```
+
+If an exercise has no `warmup:` anywhere in the program, it uses the default warmups you set for that exercise on its Exercise Stats screen, or the built-in ones. On that screen each default warmup set can have a "Skip if ≤" weight. The set is skipped when the first working set weighs that much or less, the way the built-in warmups skip the light sets on light days. A program's `warmup:` has no such limit.
+
+#### Warmups in different weeks and days
+
+A `warmup:` applies to later weeks too, the same way descriptions do. An instance without its own `warmup:` takes the warmups of the same exercise on the same day in the nearest earlier week:
+
+```
+# Week 1
+## Day 1
+Squat / 3x5 / 200lb / warmup: 1x5 50%, 1x3 80%
+
+# Week 2
+## Day 1
+// Gets 1x5 50%, 1x3 80% from Week 1
+Squat / 3x5 / 210lb
+
+# Week 3
+## Day 1
+// A deload. Week 4 gets no warmups too, until a week sets them again
+Squat / 3x5 / 150lb / warmup: none
+```
+
+If no earlier week has a `warmup:` for that day, the exercise uses the first `warmup:` it has anywhere in the program. So if Week 1 has no `warmup:` and Week 3 has `warmup: none`, Week 1 gets no warmups either. To have warmups in Week 1, write them there.
 
 ### Progressive overload
 
@@ -668,7 +733,10 @@ This is the list of available variables you can get values from in your `progres
 - `completedRepsLeft[n]` - number of completed reps for the left side for unilateral exercises for an N set.
 - `RPE[n]` - if exercise has RPE - the RPE expression that's required for an N set.
 - `completedRPE[n]` - if exercise has RPE, and the set is marked as Log RPE - RPE that user entered for an N set.
-- `timers[n]` - if the exercise sets have explicit timer set up - value of that timer
+- `timers[n]` - if the exercise sets have explicit rest timer set up - value of that timer
+- `setTime[n]` - if the exercise sets have an active set timer (`60s|30s`) - the target value of that timer
+- `completedSetTime[n]` - the actual recorded duration of the set timer for an N set (the right side, on a unilateral exercise)
+- `completedSetTimeLeft[n]` - the recorded duration of the left side, on a unilateral exercise
 - `rm1` - 1 Rep Max of a current exercise. You can set it in the Exercise Stats section (if you tap on exercise name on the workout screen)
 - `bodyweight` - user's current bodyweight.
 - `day` - current day number, starting from 1.
@@ -678,10 +746,15 @@ This is the list of available variables you can get values from in your `progres
 - `numberOfSets` or `ns` - how many sets were in the exercise (could be changed by adding/removing sets during workout).
 - `completedNumberOfSets` - how many sets are completed (by a checkmark).
 - `setVariationIndex` - current set variation index (see below about set variations)
+- `exerciseVariationIndex` - current exercise variation index (see below about exercise variations)
 - `descriptionIndex` - current description index
 - `amraps[n]` - whether the set is AMRAP, `1` for AMRAP, `0` for not AMRAP
 - `logrpes[n]` - whether to ask user what was the actual RPE, `1` to ask, `0` to not ask
 - `askweights[n]` - whether to ask user what was the actual weight, `1` to ask, `0` to not ask
+- `warmupWeights[n]`, `warmupReps[n]`, `warmupTimers[n]` - weight, reps and rest time of an N warmup set
+- `completedWarmupWeights[n]`, `completedWarmupReps[n]` - what the user did on an N warmup set
+- `numberOfWarmupSets` - how many warmup sets the exercise has
+- `completedNumberOfWarmupSets` - how many warmup sets are completed
 
 And this is the list of available variables you can change (assign new values):
 
@@ -692,6 +765,7 @@ The weights/reps/RPE and timers:
 - `minReps`
 - `RPE`
 - `timers`
+- `setTime`
 - `amraps`
 - `logrpes`
 - `askweights`
@@ -730,9 +804,10 @@ Bench Press / 3x8 / progress: custom() {~
 You can also set the values of the following variables:
 
 - `setVariationIndex`
+- `exerciseVariationIndex`
 - `descriptionIndex`
 
-But more about those below in the section about "Set Variations" and "Advanced Descriptions"
+But more about those below in the section about "Set Variations", "Exercise Variations" and "Advanced Descriptions"
 
 ### State Variables
 
@@ -858,15 +933,58 @@ The `var.i` would contain the index of each set, starting from 1.
 
 ### Prints
 
-For debugging purposes, there's `print` function. You can use it to debug your scripts. Liftoscript doesn't support strings, so you can only pass numbers, weights or percentages there. It looks like this:
+For debugging purposes, there's `print` function. You can use it to debug your scripts. You can pass numbers, weights, percentages and text there. It looks like this:
 
 ```
 print(1, 20lb, 30%)
 print(100, weights[1], completedReps[2])
 print(var.max)
+print("e1RM", rm1)
+print("Next weight: " + weights[1])
 ```
 
-It accepts any number of arguments, and you'll see all the prints either in playground or when you finish exercise during workout, after all sets are done.
+It accepts any number of arguments. Each call prints one line, with the values separated by commas, like `e1RM, 225lb`. You'll see all the prints either in playground or when you finish exercise during workout, after all sets are done.
+
+### Text
+
+You can write text in double quotes, like `"heavy"`. Text can't contain `"`, `\`, `~` or a line break.
+
+Text works mostly like in JavaScript:
+
+- `+` joins text: `"e1RM: " + rm1` gives `e1RM: 225lb`. Numbers, weights and percentages print with up to 2 decimals.
+- `==` and `!=` compare text exactly, and case matters: `"Squat" == "squat"` is false. Text is never equal to a number.
+- `<`, `>`, `<=`, `>=` compare two texts in alphabetical order. Comparing text to a number is an error.
+- `-`, `*`, `/`, `%` on text are errors.
+- In `if`, `!`, `&&` and `||`, empty text `""` is false, and any other text is true.
+- You can store text in temporary variables: `var.mode = "heavy"`, and add to it: `var.mode += "!"`.
+- You can't store text in state variables, `weights`, `reps`, `rm1` or other set variables, and you can't use it as an index.
+
+There's a built-in `exercise` variable with the name of the current exercise, as the program prints it, including the label. E.g. `"t1: Squat"` or `"Bench Press, Dumbbell"`.
+
+### Checking which exercise runs the script
+
+When several exercises reuse the same template, you can branch on the exercise with `isProgramExercise` and `isExercise`:
+
+```
+t1 / used: none / 3x5 / progress: custom() {~
+  if (completedReps >= reps) {
+    if (isExercise("Deadlift")) {
+      weights += 10lb
+    } else {
+      weights += 5lb
+    }
+  }
+~}
+
+t1: Squat / ...t1
+t1: Deadlift / ...t1
+t1: Bench Press / ...t1
+```
+
+- `isProgramExercise("t1: Squat")` is true only for that exact line of the program. The label has to match. If you don't specify equipment, it means the exercise's default equipment, so for a barbell squat both `"t1: Squat"` and `"t1: Squat, Barbell"` match.
+- `isExercise("Squat")` is true for the Squat with any label. Equipment works the same way as in `isProgramExercise`: `"Squat"` means the default equipment, so it matches a barbell squat but not a dumbbell squat. Use `isExercise("Squat, Dumbbell")` for the dumbbell one.
+
+Both match exercise names the same way the program does, so letter case and exercise aliases don't matter.
 
 ### Update
 
@@ -886,6 +1004,9 @@ So, the list of variables you can get values from is pretty much the same:
 - `RPE`
 - `completedRPE`
 - `timers`
+- `setTime`
+- `completedSetTime`
+- `completedSetTimeLeft`
 - `rm1`
 - `bodyweight`
 - `day`
@@ -895,10 +1016,13 @@ So, the list of variables you can get values from is pretty much the same:
 - `numberOfSets`
 - `completedNumberOfSets`
 - `setVariationIndex`
+- `exerciseVariationIndex`
 - `descriptionIndex`
 - `amraps`
 - `logrpes`
 - `askweights`
+- `warmupWeights`, `warmupReps`, `warmupTimers`, `numberOfWarmupSets`
+- `completedWarmupWeights`, `completedWarmupReps`, `completedNumberOfWarmupSets`
 - `setIndex` - index of a set that was tapped (it's 0 for the initial run - before completing any sets)
 
 But assigning new values is only allowed to the following:
@@ -908,13 +1032,45 @@ But assigning new values is only allowed to the following:
 - `minReps`
 - `RPE`
 - `timers`
+- `setTime`
 - `numberOfSets`
 - `amraps`
 - `logrpes`
 - `askweights`
+- `warmupWeights`
+- `warmupReps`
+- `warmupTimers`
+- `numberOfWarmupSets`
+
+Warmup changes only affect the current workout, and only `update` scripts can make them. A percentage assigned to `warmupWeights` is a percentage of `rm1`, the same as for `weights`. This is different from `warmup:` in the program text, where it's a percentage of the first working set. For example, a heavy single at 90% of 1RM and no warmups on a deload week:
+
+```javascript
+update: custom() {~
+  if (setIndex == 0) {
+    warmupWeights[numberOfWarmupSets] = 90%
+    if (week == 4) {
+      numberOfWarmupSets = 0
+    }
+  }
+~}
+```
+
+Like working sets, completed warmup sets are never changed or removed. When the first working weight changes at the start of a workout, the app rebuilds the warmups from the scheme, unless the script wrote any warmup variable.
 
 So, to change the 2nd set, you do `weights[2] = 60lb`, and to change all sets, you do `weights = 50lb`.
 You **cannot** change the sets that already completed, if you try that, it'd be ignored.
+
+There is one exception. `timers[setIndex]` changes the rest timer of the set you just tapped. The script runs before the rest timer starts, so the new value is used for the rest right after that set. For example, add a minute of rest for every rep you missed:
+
+```
+Bicep Curl / 3x5 30lb 180s / update: custom() {~
+  if (setIndex > 0) {
+    timers[setIndex] = 180 + 60 * (reps[setIndex] - completedReps[setIndex])
+  }
+~}
+```
+
+Use `=` with the full value here, not `+=`. If you untap the set and tap it again, the script runs again, and `+=` would add the extra rest twice.
 
 You cannot change other set variations, weeks or days, so syntax like `weights[1:2:3:4]` is not allowed, you can only do `weights` or `weights[1]`.
 
@@ -1055,6 +1211,34 @@ Note the exclamation mark `!` at `6x2` - that means that this is the current set
 
 So, to define the set variations you just list them separated by `/`, and then use the `setVariationIndex` in the script to define the logic when to choose which set variation. And the app tracks which one is the current one by the `!` character.
 
+### Exercise Variations
+
+While set variations let you switch between different **sets x reps schemes**, exercise variations let you switch between different **exercises** (movements) within the same program exercise. This is useful for **progression ladders** - for example, the r/bodyweightfitness Recommended Routine, where you graduate from an easier movement to a harder one once you can do enough reps.
+
+To define exercise variations, list the exercises separated by `|` in the exercise name section:
+
+```
+Squat, Bodyweight | Pistol Squat | Front Squat / 3x8 / progress: custom() {~
+  if (completedReps >= reps) {
+    exerciseVariationIndex += 1
+  }
+~}
+```
+
+There, once you hit the target reps, `exerciseVariationIndex` increments, which switches the current exercise from `Squat` to `Pistol Squat`, and then to `Front Squat`. The current variation is marked with a `!` (same convention as set variations), and the app moves the `!` as `exerciseVariationIndex` changes:
+
+```
+Squat, Bodyweight | ! Pistol Squat | Front Squat / 3x8 / progress: custom() {~
+```
+
+The first variation is the current one by default, so you don't need to put a `!` on it. `exerciseVariationIndex` is 1-based and wraps around (assigning past the last variation goes back to the first).
+
+A few important notes:
+
+- The **sets, reps, weights, and progress logic are shared** by all variations - only the movement itself changes. If you need a different set scheme per movement, combine this with set variations. Note that `%` and RPE weights resolve against the **current** variation's own 1RM, so the same `75%` gives a movement-appropriate load on each rung.
+- An exercise with multiple variations **cannot be used as a reuse target** (e.g. `...Squat`). If you need to share sets/progress from a laddered exercise, move them into a `used: none` template and reuse that instead. A multi-variation exercise can still be a reuse **consumer**.
+- Each variation's name (other than the first) can't include a label - the label is taken from the first variation.
+
 ### Advanced Descriptions
 
 Similarly to set variations, you can specify mutliple descriptions per exercise, and switch between the current one by assigning to the `descriptionIndex` variable. The current one is marked the same as in set variations - by `!`.
@@ -1148,7 +1332,7 @@ I.e. the syntax is `state[tag].variablename = value`.
 
 ### Types
 
-Result of an expression could be a number, weight, percentage or boolean.
+Result of an expression could be a number, weight, percentage, boolean or text.
 Number, percentage or weight could be assigned to a state variable.
 Only number could be used for number of reps for set expressions.
 Number, percentage or weight could be used for set weight expressions.
@@ -1226,7 +1410,10 @@ You cannot assign values to them, but you can use their values. They are:
 - `completedRepsLeft[n]` - number of completed reps for a left side for unilateral exercises for an N set.
 - `RPE[n]` - if exercise has RPE - the RPE expression that's required for an N set.
 - `completedRPE[n]` - if exercise has RPE, and the set is marked as Log RPE - RPE that user entered for an N set.
-- `timers[n]` - if the exercise sets have explicit timer set up - value of that timer.
+- `timers[n]` - if the exercise sets have explicit rest timer set up - value of that timer.
+- `setTime[n]` - if the exercise sets have an active set timer (`60s|30s`) - the target value of that timer.
+- `completedSetTime[n]` - the actual recorded duration of the set timer for an N set (the right side, on a unilateral exercise).
+- `completedSetTimeLeft[n]` - the recorded duration of the left side, on a unilateral exercise.
 - `rm1` - 1 Rep Max of a current exercise. You can set it in the Exercise Stats section (if you tap on exercise name on the workout screen)
 - `bodyweight` - user's current bodyweight.
 - `day` - current day number, starting from 1.
@@ -1236,10 +1423,15 @@ You cannot assign values to them, but you can use their values. They are:
 - `numberOfSets` or `ns` - how many sets were in the exercise.
 - `completedNumberOfSets` - how many sets are completed (by a checkmark).
 - `setVariationIndex` - current set variation index (see below about set variations)
+- `exerciseVariationIndex` - current exercise variation index (see below about exercise variations)
 - `descriptionIndex` - current description index
 - `amraps[n]` - whether the set is AMRAP, `1` for AMRAP, `0` for not AMRAP
 - `logrpes[n]` - whether to ask user what was the actual RPE, `1` to ask, `0` to not ask
 - `askweights[n]` - whether to ask user what was the actual weight, `1` to ask, `0` to not ask
+- `warmupWeights[n]`, `warmupReps[n]`, `warmupTimers[n]` - weight, reps and rest time of an N warmup set.
+- `completedWarmupWeights[n]`, `completedWarmupReps[n]` - completed weight and reps of an N warmup set.
+- `numberOfWarmupSets` - how many warmup sets the exercise has.
+- `completedNumberOfWarmupSets` - how many warmup sets are completed.
 
 #### For `update: custom()`:
 
@@ -1255,12 +1447,14 @@ You assign new values to them.
 - `reps[week:day:setvariation:set]` - number of reps for a set.
 - `minReps[week:day:setvariation:set]` - minimum reps for a set (for rep ranges).
 - `RPE[week:day:setvariation:set]` - RPE that's required for a set.
-- `timers[week:day:setvariation:set]` - timer that's assigned for a set.
+- `timers[week:day:setvariation:set]` - rest timer that's assigned for a set.
+- `setTime[week:day:setvariation:set]` - active set timer that's assigned for a set.
 - `amraps[week:day:setvariation:set]` - whether to mark the set AMRAP, `1` for AMRAP, `0` for not AMRAP
 - `logrpes[week:day:setvariation:set]` - whether to ask user what was the actual RPE, `1` to ask, `0` to not ask
 - `askweights[week:day:setvariation:set]` - whether to ask user what was the actual weight, `1` to ask, `0` to not ask
 - `rm1` - 1 Rep Max of a current exercise.
 - `setVariationIndex` - index of the current set variation
+- `exerciseVariationIndex` - index of the current exercise variation
 - `descriptionIndex` - index of the current description
 - `numberOfSets[week:day:setvariation]` - number of sets for the exercise in this workout
 
@@ -1270,7 +1464,8 @@ You assign new values to them.
 - `reps[set]` - number of reps for a set.
 - `minReps[set]` - minimum reps for a set (for rep ranges).
 - `RPE[set]` - RPE that's required for a set.
-- `timers[set]` - timer that's assigned for a set.
+- `timers[set]` - rest timer that's assigned for a set.
+- `setTime[set]` - active set timer that's assigned for a set.
 - `rm1` - 1 Rep Max of a current exercise.
 - `numberOfSets` - number of sets for the exercise in this workout
 - `amraps[set]` - whether to mark the set AMRAP, `1` for AMRAP, `0` for not AMRAP
@@ -1299,7 +1494,7 @@ return multiplier of 0.6, i.e. you probably would be able to lift 60% of your 1R
 state.weight * rpeMultiplier(13, 9);
 ```
 
-First argument is the number of reps (1-24), second - the RPE value (1-10).
+First argument is the number of reps (1-30), second - the RPE value (1-10). It uses the user's 1RM formula setting (RTS by default, or Epley, Brzycki or Lombardi), so a shared program gives slightly different numbers to users with different settings.
 
 #### `floor`
 
@@ -1326,6 +1521,33 @@ It rounds the number to the nearest integer.
 ```javascript
 state.nextWeight = round(152.4lb);
 state.reps = round(2.7);
+```
+
+#### `random`
+
+Returns a random whole number between `min` and `max`, both included. Both arguments must be whole numbers.
+
+```javascript
+state.target = random(8, 12);
+```
+
+Each call returns a new number, also inside a loop. The numbers come from the workout itself, so the same workout always gives the same numbers - on the phone, on the watch, and in the preview under the exercise. A new workout gives new numbers.
+
+In a `progress` script, `reps = random(2, 11)` picks one number and gives it to all sets. In an `update` script, it picks a new number for each set that isn't completed yet.
+
+To shuffle the sets, do it in an `update` script at the start of the workout. A `progress` script can't do it: there, a change to `reps[2]` only applies to the next workout, so reading `reps[2]` again in the same script still returns the old value. This one shuffles the sets once, when the workout starts (a "deck of cards" workout):
+
+```javascript
+Push Up / 1x8, 1x10, 1x2, 1x9, 1x7, 1x11 / update: custom() {~
+  if (setIndex == 0) {
+    for (var.i in reps) {
+      var.j = random(var.i, numberOfSets)
+      var.card = reps[var.i]
+      reps[var.i] = reps[var.j]
+      reps[var.j] = var.card
+    }
+  }
+~}
 ```
 
 #### `sum`
@@ -1399,7 +1621,7 @@ This will set 6 reps, 50lb, non-AMRAP, @8 RPE (without logging RPE) to sets from
 
 #### `calculate1RM`
 
-Estimates 1 Rep Max from a weight and number of reps using the Epley formula.
+Estimates 1 Rep Max from a weight and number of reps, using the user's 1RM formula setting (RTS by default, or Epley, Brzycki or Lombardi). `calculateTrainingMax` uses the same setting.
 
 ```javascript
 var.estimated = calculate1RM(completedWeights[1], completedReps[1]);
@@ -1428,5 +1650,25 @@ Checks if each element in the first array is either zero or greater than or equa
 ```javascript
 if (zeroOrGte(completedReps, reps)) {
   weights += 5lb;
+}
+```
+
+#### `isProgramExercise`
+
+Returns true if the script runs for the given program line. The label must match, and the default equipment is used if you don't specify one.
+
+```javascript
+if (isProgramExercise("t1: Squat")) {
+  weights += 10lb;
+}
+```
+
+#### `isExercise`
+
+Returns true if the script runs for the given exercise, with any label. Equipment is checked only if you specify it.
+
+```javascript
+if (isExercise("Squat") || isExercise("Deadlift")) {
+  weights += 10lb;
 }
 ```

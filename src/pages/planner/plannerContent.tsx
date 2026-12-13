@@ -1,72 +1,90 @@
-import { JSX, useEffect, useState } from "react";
+import { JSX, useContext, useEffect, useMemo, useState } from "react";
 import { useLensReducer } from "../../utils/useLensReducer";
+import {
+  SafeLocalStorage_getItem,
+  SafeLocalStorage_setItem,
+  SafeLocalStorage_removeItem,
+} from "../../utils/safeLocalStorage";
 import { Dialog_alert, Dialog_confirm } from "../../utils/dialog";
 import { IPlannerState } from "./models/types";
 import { LinkInlineInput } from "../../components/inlineInput";
 import { lb, lf } from "lens-shmens";
 import { HtmlUtils_escapeHtml } from "../../utils/html";
 import { Encoder_encodeIntoUrl } from "../../utils/encoder";
-import { IconCog2 } from "../../components/icons/iconCog2";
-import { ModalPlannerSettings } from "./components/modalPlannerSettings";
-import { ModalExercise } from "../../components/modalExercise";
-import { Settings_build } from "../../models/settings";
-import { StringUtils_capitalize } from "../../utils/string";
-import { Exercise_getById, Exercise_createOrUpdateCustomExercise } from "../../models/exercise";
-import { undoRedoMiddleware, useUndoRedo } from "../builder/utils/undoredo";
-import { BuilderCopyLink } from "../builder/components/builderCopyLink";
+import { ModalPlannerSettings, IPlannerSettingsSaveStatus } from "./components/modalPlannerSettings";
 import {
-  ICustomExercise,
-  IExerciseKind,
-  IMuscle,
-  IPartialStorage,
-  IPlannerProgram,
-  IPlannerProgramDay,
-  IPlannerProgramWeek,
-  ISettings,
-  IStats,
-} from "../../types";
+  Settings_webEditorHasChanges,
+  Settings_webEditorInitial,
+  Settings_webEditorSettingsRequest,
+} from "../../models/settings";
+import { getLatestMigrationVersion } from "../../migrations/migrations";
+import { canRedo, canUndo, redo, undo, undoRedoMiddleware, useUndoRedo } from "../builder/utils/undoredo";
+import { UndoingFlag_set } from "../../utils/undoingFlag";
+import { IPartialStorage, IPlannerProgram, IPlannerProgramDay, IPlannerProgramWeek, IStats, IUnit } from "../../types";
 import { Service } from "../../api/service";
 import {
-  PlannerProgram_isValid,
+  IPlannerFriendTarget,
+  PlannerProgramSave_baseAfterSave,
+  PlannerProgramSave_capabilities,
+  PlannerProgramSave_friendRequest,
+  PlannerProgramSave_initialBase,
+  PlannerProgramSave_target,
+} from "./models/plannerProgramSave";
+import { IFieldVersion } from "../../models/versionTracker/types";
+import {
   PlannerProgram_hasNonSelectedWeightUnit,
   PlannerProgram_switchToUnit,
-  PlannerProgram_generateFullText,
   PlannerProgram_evaluateText,
-  PlannerProgram_replaceAndValidateExercise,
+  PlannerProgram_evaluate,
+  PlannerProgram_evaluateFull,
+  PlannerProgram_fullToWeekEvalResult,
 } from "./models/plannerProgram";
 import { IconCloseCircleOutline } from "../../components/icons/iconCloseCircleOutline";
-import { PlannerCodeBlock } from "./components/plannerCodeBlock";
 import { IconHelp } from "../../components/icons/iconHelp";
-import { IconDoc } from "../../components/icons/iconDoc";
 import { PlannerContentPerDay } from "./plannerContentPerDay";
 import { PlannerContentFull } from "./plannerContentFull";
 import { Modal } from "../../components/modal";
 import { GroupHeader } from "../../components/groupHeader";
 import { ProgramPreviewOrPlayground } from "../../components/programPreviewOrPlayground";
 import { UidFactory_generateUid } from "../../utils/generator";
-import { IconPreview } from "../../components/icons/iconPreview";
 import { IAccount } from "../../models/account";
 import { PlannerBanner } from "./plannerBanner";
 import { UrlUtils_build, UrlUtils_buildSafe } from "../../utils/url";
-import { ProgramQrCode } from "../../components/programQrCode";
-import { Button } from "../../components/button";
-import { IconSpinner } from "../../components/icons/iconSpinner";
-import {
-  IExportedProgram,
-  Program_create,
-  Program_exportProgram,
-  Program_changeExerciseName,
-} from "../../models/program";
-import { LinkButton } from "../../components/linkButton";
+import { IExportedProgram, Program_create, Program_evaluate, Program_exportProgram } from "../../models/program";
 import { ModalPlannerProgramRevisions } from "./modalPlannerProgramRevisions";
 import { Weight_oppositeUnit } from "../../models/weight";
-import { IconPicture } from "../../components/icons/iconPicture";
 import { ModalPlannerPictureExport } from "./components/modalPlannerPictureExport";
 import { track } from "../../utils/posthog";
 import { BottomSheetOrModalMuscleGroupsContent } from "../../components/bottomSheetOrModalMuscleGroupsContent";
 import { BottomSheetMusclesOverride } from "../../components/bottomSheetMusclesOverride";
+import { ClipboardUtils_copy } from "../../utils/clipboard";
+import { PlannerToolbar, PlannerToolbar_warningHeightPx } from "./components/plannerToolbar";
+import { PlannerHelp } from "./components/plannerHelp";
+import { PlannerSidePanelHost } from "./components/plannerSidePanelHost";
+import { ModalPlannerSwapScope } from "./components/modalPlannerSwapScope";
+import { ModalPlannerEditDetails } from "./components/modalPlannerEditDetails";
+import {
+  IPlannerWebMode,
+  PlannerMode_current,
+  PlannerMode_isValid,
+  PlannerMode_fullTextAfter,
+  PlannerMode_switch,
+} from "./models/plannerMode";
+import { PlannerUiClamp_apply } from "./models/plannerUiClamp";
+import { IPlannerStructureResult } from "./models/plannerStructure";
+import { PlannerGridNavigation_create } from "./models/plannerGridNavigation";
+import { PlannerBrowserContext } from "./plannerBrowserContext";
+import { GridSelectionProvider } from "../../components/editProgram/editProgramGrid/gridSelectionContext";
+import { GridActionDock } from "../../components/editProgram/editProgramGrid/gridActionDock";
+import {
+  IGridEditDetailsRequest,
+  IGridEditDetailsResult,
+  IGridHost,
+} from "../../components/editProgram/editProgramGrid/gridHost";
 
 declare let __HOST__: string;
+
+const toolbarHeightPx = 48;
 
 export interface IPlannerContentProps {
   client: Window["fetch"];
@@ -79,15 +97,17 @@ export interface IPlannerContentProps {
   account?: IAccount;
   shouldSync?: boolean;
   revisions: string[];
+  friendTarget?: IPlannerFriendTarget;
 }
 
 async function saveProgram(
   client: Window["fetch"],
   exportProgram: IExportedProgram,
-  deviceId?: string
-): Promise<string | undefined> {
+  deviceId?: string,
+  base?: IFieldVersion
+): Promise<{ id: string; plannerVersion?: IFieldVersion } | undefined> {
   const service = new Service(client);
-  const result = await service.postSaveProgram(exportProgram, deviceId);
+  const result = await service.postSaveProgram(exportProgram, deviceId, undefined, base);
   if (result.success) {
     return result.data;
   } else {
@@ -129,6 +149,9 @@ function getCurrentSource(): string | undefined {
 
 export function PlannerContent(props: IPlannerContentProps): JSX.Element {
   const service = new Service(props.client);
+  const [plannerBase, setPlannerBase] = useState(() =>
+    PlannerProgramSave_initialBase(props.partialStorage, props.initialProgram?.program)
+  );
   const initialDay: IPlannerProgramDay = {
     name: "Day 1",
     exerciseText: "",
@@ -149,22 +172,15 @@ export function PlannerContent(props: IPlannerContentProps): JSX.Element {
     ? { ...props.initialProgram.program, planner: props.initialProgram.program.planner || initialPlanner }
     : { ...Program_create("My Program", "newprogram"), planner: initialPlanner };
 
-  const initialSettings: ISettings = Settings_build();
-  initialSettings.exercises = {
-    ...initialSettings.exercises,
-    ...props.partialStorage?.settings?.exercises,
-    ...props.initialProgram?.customExercises,
-  };
-  initialSettings.timers.workout = props.partialStorage?.settings?.timers.workout ?? initialSettings.timers.workout;
-  initialSettings.planner = props.partialStorage?.settings?.planner || initialSettings.planner;
-  initialSettings.muscleGroups = props.partialStorage?.settings?.muscleGroups || initialSettings.muscleGroups;
-  initialSettings.units = props.partialStorage?.settings?.units ?? initialSettings.units;
-  initialSettings.exerciseData = { ...props.partialStorage?.settings?.exerciseData, ...initialSettings.exerciseData };
-  initialSettings.workoutSettings = {
-    ...props.partialStorage?.settings?.workoutSettings,
-    ...initialSettings.workoutSettings,
-  };
-
+  const friendTarget = props.friendTarget;
+  const capabilities = PlannerProgramSave_capabilities(props.account != null, friendTarget);
+  const stickyTopPx = toolbarHeightPx + (capabilities.otherAccountWarning != null ? PlannerToolbar_warningHeightPx : 0);
+  const [initialSettings] = useState(
+    () =>
+      friendTarget?.settings ??
+      Settings_webEditorInitial(props.partialStorage?.settings, props.initialProgram?.customExercises)
+  );
+  const [friendBase, setFriendBase] = useState(friendTarget?.base);
   const [settings, setSettings] = useState(initialSettings);
   const [isBannerLoading, setIsBannerLoading] = useState(false);
 
@@ -179,7 +195,6 @@ export function PlannerContent(props: IPlannerContentProps): JSX.Element {
       weekIndex: 0,
       exerciseUi: { edit: new Set(), collapsed: new Set() },
       dayUi: { collapsed: new Set() },
-      weekUi: { collapsed: new Set() },
     },
     history: {
       past: [],
@@ -212,6 +227,23 @@ export function PlannerContent(props: IPlannerContentProps): JSX.Element {
       }
     },
     async (action, oldState, newState) => {
+      const oldPlanner = oldState.current.program.planner;
+      const newPlanner = newState.current.program.planner;
+      if (oldPlanner !== newPlanner) {
+        const ui = PlannerUiClamp_apply(newState.ui, oldPlanner, newPlanner);
+        if (ui !== newState.ui) {
+          dispatch(lb<IPlannerState>().p("ui").record(ui), "Clamp UI after structure change");
+        }
+      }
+    },
+    async (action, oldState, newState) => {
+      const fulltext = PlannerMode_fullTextAfter(oldState, newState);
+      if (fulltext != null) {
+        UndoingFlag_set(true);
+        dispatch(lb<IPlannerState>().p("fulltext").record(fulltext), "Sync full text with program");
+      }
+    },
+    async (action, oldState, newState) => {
       if ("type" in action && action.type === "Update" && action.desc === "stop-is-undoing") {
         setTimeout(() => {
           window.isUndoing = false;
@@ -224,7 +256,8 @@ export function PlannerContent(props: IPlannerContentProps): JSX.Element {
     },
   ]);
   const planner = state.current.program.planner!;
-  useUndoRedo(state, dispatch, [!!state.fulltext], () => state.fulltext == null);
+  const mode = PlannerMode_current(state.ui);
+  useUndoRedo(state, dispatch, [mode]);
   useEffect(() => {
     if (state.id === "newprogram") {
       const id = UidFactory_generateUid(8);
@@ -235,7 +268,7 @@ export function PlannerContent(props: IPlannerContentProps): JSX.Element {
     }
   }, []);
   useEffect(() => {
-    setShowHelp(typeof window !== "undefined" && window.localStorage.getItem("hide-planner-help") !== "true");
+    setShowHelp(SafeLocalStorage_getItem("hide-planner-help") !== "true");
     if (props.initialProgram) {
       const exportProgram = Program_exportProgram(state.current.program, settings);
       Encoder_encodeIntoUrl(JSON.stringify(exportProgram), window.location.href).then(() => {
@@ -246,9 +279,52 @@ export function PlannerContent(props: IPlannerContentProps): JSX.Element {
       });
     }
   }, []);
+  const [settingsSaveStatus, setSettingsSaveStatus] = useState<IPlannerSettingsSaveStatus | undefined>(undefined);
+  const [savedSettings, setSavedSettings] = useState(initialSettings);
+  const pendingSettingsSave = useMemo(
+    () =>
+      Settings_webEditorHasChanges(savedSettings, settings)
+        ? { snapshot: settings, request: Settings_webEditorSettingsRequest(savedSettings, settings) }
+        : undefined,
+    [
+      savedSettings,
+      settings.units,
+      settings.timers.workout,
+      settings.planner,
+      settings.muscleGroups,
+      settings.exerciseData,
+      settings.exercises,
+      settings.starredExercises,
+      settings.workoutSettings,
+    ]
+  );
+  // Settings belong to the account, not the program, so this is gated on being logged in - `shouldSync`
+  // is false on /planner even for a logged-in user, because that program is not attached to the account yet
+  const canSaveSettings = capabilities.canSaveSettings;
+  useEffect(() => {
+    if (!canSaveSettings || pendingSettingsSave == null) {
+      return;
+    }
+    setSettingsSaveStatus("saving");
+    const timeout = setTimeout(async () => {
+      const result = await service.postSaveSettings({
+        ...pendingSettingsSave.request,
+        version: getLatestMigrationVersion(),
+        deviceId: props.deviceId,
+      });
+      setSettingsSaveStatus(result.success ? "saved" : "error");
+      if (result.success) {
+        setSavedSettings(pendingSettingsSave.snapshot);
+      }
+    }, 750);
+    return () => clearTimeout(timeout);
+  }, [pendingSettingsSave, canSaveSettings]);
+
+  // "saving" covers both the debounce window and the request in flight; "error" means the edit never landed
+  const hasUnsavedSettings = settingsSaveStatus === "saving" || settingsSaveStatus === "error";
   useEffect(() => {
     function onBeforeUnload(e: Event): void {
-      if (isChanged(state)) {
+      if (isChanged(state) || hasUnsavedSettings) {
         e.preventDefault();
         e.returnValue = true;
       }
@@ -262,25 +338,109 @@ export function PlannerContent(props: IPlannerContentProps): JSX.Element {
       window.removeEventListener("beforeunload", onBeforeUnload);
       window.removeEventListener("popstate", onPopState);
     };
-  }, [state]);
+  }, [state, hasUnsavedSettings]);
+
+  // The preview's unit switcher is a display toggle - it starts from the user's units, but must not write them back
+  const [previewUnits, setPreviewUnits] = useState<IUnit | undefined>(undefined);
+  const previewSettings =
+    previewUnits != null && previewUnits !== settings.units ? { ...settings, units: previewUnits } : settings;
 
   const [showClipboardInfo, setShowClipboardInfo] = useState<string | undefined>(undefined);
   const [showHelp, setShowHelp] = useState(false);
   const [showRevisions, setShowRevisions] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [clearHasChanges, setClearHasChanges] = useState<boolean>(false);
+  const [editDetails, setEditDetails] = useState<
+    { request: IGridEditDetailsRequest; onResult: (details?: IGridEditDetailsResult) => void } | undefined
+  >(undefined);
+  const browserComponents = useContext(PlannerBrowserContext);
+  const Grid = browserComponents?.Grid;
+  const ExercisePicker = browserComponents?.ExercisePicker;
 
   const lbProgram = lb<IPlannerState>().p("current").p("program").pi("planner");
+  const lbUi = lb<IPlannerState>().p("ui");
   const program = state.current.program;
 
-  const modalExerciseUi = state.ui.modalExercise;
-  const isInvalid = !PlannerProgram_isValid(planner, settings);
+  const fullText = state.fulltext?.text;
+  const fullResult = useMemo(
+    () => (mode === "full" && fullText != null ? PlannerProgram_evaluateFull(fullText, settings) : undefined),
+    [mode, fullText, settings]
+  );
+  const fullEvaluation = fullResult?.evaluatedWeeks;
+  const { evaluatedWeeks, exerciseFullNames } = useMemo(
+    () =>
+      fullResult != null
+        ? {
+            evaluatedWeeks: PlannerProgram_fullToWeekEvalResult(fullResult.evaluatedWeeks),
+            exerciseFullNames: fullResult.exerciseFullNames,
+          }
+        : PlannerProgram_evaluate(planner, settings),
+    [fullResult, planner, settings]
+  );
+  const evaluatedProgram = useMemo(
+    () => (mode === "grid" ? Program_evaluate(program, settings) : undefined),
+    [mode, program, settings]
+  );
+  const gridHost = useMemo<IGridHost>(
+    () => ({
+      createNavigation: PlannerGridNavigation_create,
+      openEditDetails: (request, onResult) => setEditDetails({ request, onResult }),
+    }),
+    []
+  );
 
-  const script = "Squat / 3x3-5\nRomanian Deadlift / 3x8";
-  const maxWidth = "1200px";
+  const isInvalid = !PlannerMode_isValid(evaluatedWeeks, fullEvaluation);
+  const isPanelOpen = !!state.ui.sidePanelOpen;
+
+  function switchMode(to: IPlannerWebMode): void {
+    if (to === "grid" && Grid == null) {
+      return;
+    }
+    const next = PlannerMode_switch(state, to);
+    if (!next.success) {
+      Dialog_alert(`Can't switch yet. ${next.error.message}`);
+      return;
+    }
+    dispatch(
+      [lbUi.record(next.data.ui), lb<IPlannerState>().p("fulltext").record(next.data.fulltext)],
+      `Switch to ${to} mode`
+    );
+  }
+
+  function applyStructure(transform: (p: IPlannerProgram) => IPlannerStructureResult, desc: string): boolean {
+    const result = transform(planner);
+    if (!result.success) {
+      Dialog_alert(result.error);
+      return false;
+    }
+    dispatch(lbProgram.record(result.data), desc);
+    return true;
+  }
+
+  async function saveFriendProgram(ownerId: string, base: string): Promise<void> {
+    const request = PlannerProgramSave_friendRequest(state.current.program, base);
+    const saved = await service.saveFriendProgram(ownerId, request.programId, request.text, request.base);
+    if (saved.success) {
+      setFriendBase(saved.data.base);
+      dispatch(lb<IPlannerState>().p("initialEncodedProgram").record(state.encodedProgram), "Save program");
+    } else {
+      Dialog_alert(saved.error);
+    }
+  }
+
+  async function copyLink(): Promise<void> {
+    track({ name: "copy_link" });
+    const exportProgram = Program_exportProgram(program, settings);
+    const baseUrl = UrlUtils_build("/planner", window.location.href);
+    const encodedUrl = await Encoder_encodeIntoUrl(JSON.stringify(exportProgram), baseUrl.toString());
+    const source = props.source ?? getCurrentSource() ?? (settings.affiliateEnabled ? props.account?.id : undefined);
+    const url = await service.postShortUrl(encodedUrl.toString(), "p", source);
+    ClipboardUtils_copy(url);
+    setShowClipboardInfo(url);
+  }
 
   return (
-    <section className="px-4">
+    <section>
       {!props.shouldSync && isChanged(state) && !clearHasChanges && (
         <div className="fixed top-0 left-0 z-50 w-full text-xs text-center border-b border-border-prominent text-text-error bg-background-lighterror">
           Made changes to the program, but the link still goes to the original version. If you want to share updated
@@ -290,96 +450,19 @@ export function PlannerContent(props: IPlannerContentProps): JSX.Element {
           </button>
         </div>
       )}
-      <div className="flex mx-auto" style={{ maxWidth }}>
-        <h1 className="flex items-center mb-4 mr-auto text-2xl font-bold leading-tightm">
-          <div>Web Editor</div>
-          {!showHelp && (
-            <button
-              className="block ml-3 nm-planner-help"
-              onClick={() => {
-                setShowHelp(true);
-                window.localStorage.removeItem("hide-planner-help");
-              }}
-            >
-              <IconHelp />
-            </button>
-          )}
-        </h1>
-        {props.shouldSync && props.revisions && props.revisions.length > 0 && (
-          <div>
-            <LinkButton name="show-revisions" onClick={() => setShowRevisions(true)}>
-              Versions
-            </LinkButton>
-          </div>
-        )}
-      </div>
-
-      <div className="mx-auto" style={{ maxWidth }}>
-        <div
-          style={{ display: showHelp ? "block" : "none" }}
-          className="relative px-8 py-4 mb-4 mr-0 border border-border-cardyellow rounded-lg bg-background-cardyellow sm:mr-64"
-        >
-          <div>
-            <p className="mb-2">
-              This tool allows you to quickly build your weightlifting programs, ensure you have proper{" "}
-              <strong>weekly volume per muscle group</strong>, and balance it with the{" "}
-              <strong>time you spend in a gym</strong>. You can build multi-week programs, plan your mesocycles, deload
-              weeks, testing 1RM weeks, and see the weekly undulation of volume and intensity of each exercise on a
-              graph.
-            </p>
-            <p className="mb-2">
-              Set the program name, create weeks and days, type the list of exercises for each day, putting each
-              exercise on a new line, along with the number of sets and reps after slash (<code>/</code>) character,
-              like this:
-            </p>
-            <div>
-              <div className="inline-block px-4 py-2 my-1 mb-2 border rounded-md bg-background-default border-border-neutral">
-                <PlannerCodeBlock script={script} />
-              </div>
-            </div>
-            <p className="mb-2">
-              Autocomplete will help you with the exercise names. You can also create custom exercises if they're
-              missing in the library.
-            </p>
-            <p className="mb-2">
-              On the right you'll see <strong>Weekly Stats</strong>, where you can see the number of sets per week per
-              muscle group, whether you're in the recommended range (indicated by color), strength/hypertrophy split,
-              and if you hover a mouse over the numbers - you'll see what exercises contribute to that number, and how
-              much.
-            </p>
-            <p className="mb-2">
-              The exercise syntax supports{" "}
-              <abbr title="RPE - Rate of Perceived Exertion. It's a subjective measure of how hard the set was.">
-                RPEs
-              </abbr>{" "}
-              , percentage of{" "}
-              <abbr title="1RM - One Rep Max. The maximum weight you can lift for one repetition.">1RM</abbr>, rest
-              timers, various progressive overload types, etc. Read more about the features{" "}
-              <a target="_blank" className="font-bold underline text-text-link" href="https://www.liftosaur.com/doc/">
-                in the docs
-              </a>
-              !
-            </p>
-            <p className="mb-2">
-              When you're done, you can convert this program to Liftosaur program, and run what you planned in the gym,
-              using the <strong>Liftosaur app</strong>!
-            </p>
-          </div>
-          <button
-            className="absolute nm-planner-help-close"
-            style={{ top: "0.5rem", right: "0.5rem" }}
-            onClick={() => {
+      {showHelp && (
+        <div className="px-4 pt-4 md:px-8 lg:px-24">
+          <PlannerHelp
+            onClose={() => {
               setShowHelp(false);
-              window.localStorage.setItem("hide-planner-help", "true");
+              SafeLocalStorage_setItem("hide-planner-help", "true");
             }}
-          >
-            <IconCloseCircleOutline />
-          </button>
+          />
         </div>
-      </div>
+      )}
 
       {!props.shouldSync && (
-        <div className="mx-auto" style={{ maxWidth }}>
+        <div className={`px-4 md:px-8 lg:px-24 ${showHelp ? "" : "pt-4"}`}>
           <PlannerBanner
             userAgent={props.userAgent}
             isBannerLoading={isBannerLoading}
@@ -405,48 +488,42 @@ export function PlannerContent(props: IPlannerContentProps): JSX.Element {
                 }
               }
               setIsBannerLoading(true);
-              const id = await saveProgram(props.client, exportProgram, props.deviceId);
-              if (id != null) {
-                window.location.href = `${__HOST__}/user/p/${id}`;
+              const saved = await saveProgram(props.client, exportProgram, props.deviceId);
+              if (saved != null) {
+                window.location.href = `${__HOST__}/user/p/${saved.id}`;
               }
             }}
           />
         </div>
       )}
 
-      <div className="flex flex-col mb-2 sm:flex-row">
-        <div className="flex-1 py-2 ">
+      <div className="flex items-center gap-4 px-4 pb-4 md:px-8 lg:px-24">
+        <div className="flex-1 min-w-0">
           {props.source != null && props.source === props.account?.id && (
-            <div>
-              <div className="inline-block px-2 text-sm rounded-md border-border-cardpurple bg-background-purpledark text-text-purple">
-                It's your affiliate link
-              </div>
+            <div className="inline-block px-2 mb-1 text-sm rounded-md border-border-cardpurple bg-background-purpledark text-text-purple">
+              It's your affiliate link
             </div>
           )}
-          <h2 className="mr-2 text-2xl font-bold">
-            <LinkInlineInput
-              value={state.current.program.name}
-              onInputString={(v) => {
-                dispatch(lbProgram.p("name").record(v), "Update program name");
-                dispatch(
-                  lb<IPlannerState>().p("current").p("program").p("name").record(v),
-                  "Update current program name"
-                );
-                document.title = `Liftosaur: Weight Lifting Tracking App | ${HtmlUtils_escapeHtml(v)}`;
-              }}
-            />
-          </h2>
-          {props.shouldSync ? (
-            <span
-              className="text-xs font-normal text-text-secondary nm-program-content-change-id"
-              style={{ marginTop: "-0.5rem" }}
-            >
-              id: {state.id}
-            </span>
-          ) : (
+          <h1 className="text-2xl font-bold md:text-3xl">
+            {!capabilities.canRename ? (
+              state.current.program.name
+            ) : (
+              <LinkInlineInput
+                value={state.current.program.name}
+                onInputString={(v) => {
+                  dispatch(
+                    [lbProgram.p("name").record(v), lb<IPlannerState>().p("current").p("program").p("name").record(v)],
+                    "Update program name"
+                  );
+                  document.title = `Liftosaur: Weight Lifting Tracking App | ${HtmlUtils_escapeHtml(v)}`;
+                }}
+              />
+            )}
+          </h1>
+          {!props.shouldSync && (
             <button
               className="text-xs font-normal text-text-secondary nm-program-content-change-id"
-              style={{ marginTop: "-0.5rem" }}
+              title="Generate a new ID"
               onClick={() => {
                 const id = UidFactory_generateUid(8);
                 dispatch(
@@ -462,169 +539,159 @@ export function PlannerContent(props: IPlannerContentProps): JSX.Element {
             </button>
           )}
         </div>
-        <div className="flex items-center">
-          {props.shouldSync && (
-            <div className="mr-2">
-              <Button
-                className="w-20"
-                buttonSize="md"
-                kind="purple"
-                name="web-save-planner"
-                disabled={isLoading || isInvalid || !isChanged(state)}
-                onClick={async () => {
-                  setIsLoading(true);
-                  try {
-                    const exportProgram = Program_exportProgram(state.current.program, settings);
-                    exportProgram.settings.muscleGroups = settings.muscleGroups;
-                    exportProgram.settings.exerciseData = settings.exerciseData;
-                    exportProgram.settings.workoutSettings = settings.workoutSettings;
-                    await saveProgram(props.client, exportProgram, props.deviceId);
-                    dispatch(
-                      lb<IPlannerState>().p("initialEncodedProgram").record(state.encodedProgram),
-                      "Save program"
-                    );
-                  } finally {
-                    setIsLoading(false);
-                  }
-                }}
-              >
-                {isLoading ? <IconSpinner color="white" width={18} height={18} /> : "Save"}
-              </Button>
-            </div>
-          )}
-          <div className={state.fulltext != null ? "hidden sm:block" : ""}>
-            <button
-              disabled={isInvalid}
-              className="p-2"
-              onClick={() => {
-                if (!isInvalid) {
-                  dispatch(lb<IPlannerState>().p("ui").p("showPictureExport").record(true), "Show picture export");
-                }
-              }}
-            >
-              <IconPicture size={24} />
-            </button>
-          </div>
-          <div className={state.fulltext != null ? "hidden sm:block" : ""}>
-            <button
-              disabled={isInvalid}
-              className="p-2"
-              onClick={() => {
-                if (!isInvalid) {
-                  dispatch(lb<IPlannerState>().p("ui").p("showPreview").record(true), "Show preview");
-                }
-              }}
-            >
-              <IconPreview size={22} />
-            </button>
-          </div>
-          {state.fulltext == null && (
-            <>
-              <div>
-                <button
-                  disabled={isInvalid}
-                  title={
-                    isInvalid ? "Fix errors in all weeks/days to switch to Full Program mode" : "Edit Full Program"
-                  }
-                  onClick={() =>
-                    dispatch(
-                      lb<IPlannerState>()
-                        .p("fulltext")
-                        .record({ text: PlannerProgram_generateFullText(planner.weeks) }),
-                      "Edit full program"
-                    )
-                  }
-                  className={`p-2 nm-edit-full-program ${isInvalid ? "cursor-not-allowed" : ""}`}
-                >
-                  <IconDoc color={isInvalid ? "#BAC4CD" : "#3C5063"} />
-                </button>
-              </div>
-              <BuilderCopyLink
-                suppressShowInfo={true}
-                onShowInfo={setShowClipboardInfo}
-                type="p"
-                program={program}
-                source={getCurrentSource() ?? (settings.affiliateEnabled ? props.account?.id : undefined)}
-                client={props.client}
-                encodedProgram={async () => {
-                  track({ name: "copy_link" });
-                  const exportProgram = Program_exportProgram(program, settings);
-                  const baseUrl = UrlUtils_build("/planner", window.location.href);
-                  const encodedUrl = await Encoder_encodeIntoUrl(JSON.stringify(exportProgram), baseUrl.toString());
-                  return encodedUrl.toString();
-                }}
-              />
-              <div>
-                <button
-                  title="Settings"
-                  onClick={() =>
-                    dispatch(lb<IPlannerState>().p("ui").p("showSettingsModal").record(true), "Show settings")
-                  }
-                  className="p-2 nm-planner-settings"
-                >
-                  <IconCog2 />
-                </button>
-              </div>
-            </>
-          )}
-        </div>
-      </div>
-      {showClipboardInfo && (
-        <>
-          <div className="mb-2 text-xs text-left sm:text-right text-text-secondary">
-            Copied to clipboard:{" "}
-            <a target="_blank" className="font-bold underline text-text-link" href={showClipboardInfo}>
-              {showClipboardInfo}
-            </a>
-          </div>
-          {props.account?.affiliateEnabled && props.account?.id && (
-            <div className="text-left sm:text-right">
-              <div className="inline-block px-2 text-sm rounded-md border-border-cardpurple bg-background-purpledark text-text-purple">
-                Copied as an affiliate link
-              </div>
-            </div>
-          )}
-          <div className="text-right">
-            <ProgramQrCode url={showClipboardInfo} title="Scan this QR to open that link:" />
-          </div>
-        </>
-      )}
-
-      <div>
-        {state.fulltext != null ? (
-          <PlannerContentFull
-            fullText={state.fulltext}
-            settings={settings}
-            dispatch={dispatch}
-            service={service}
-            lbProgram={lbProgram}
-          />
-        ) : (
-          <PlannerContentPerDay
-            program={planner}
-            settings={settings}
-            ui={state.ui}
-            service={service}
-            initialWeek={initialWeek}
-            initialDay={initialDay}
-            dispatch={dispatch}
-          />
+        {!showHelp && (
+          <button
+            className="flex items-center gap-2 text-base font-semibold text-text-secondary nm-planner-help"
+            data-testid="planner-help"
+            aria-label="How to use Web Editor"
+            onClick={() => {
+              setShowHelp(true);
+              SafeLocalStorage_removeItem("hide-planner-help");
+            }}
+          >
+            <IconHelp />
+            <span className="hidden md:inline">How to use Web Editor</span>
+          </button>
         )}
       </div>
+
+      <PlannerToolbar
+        mode={mode}
+        canReorder={!isInvalid}
+        canUndo={!!canUndo(state)}
+        canRedo={!!canRedo(state)}
+        isPanelOpen={isPanelOpen}
+        showSave={!!props.shouldSync}
+        warning={capabilities.otherAccountWarning}
+        isSaveDisabled={isLoading || isInvalid || !isChanged(state)}
+        isSaving={isLoading}
+        isPreviewDisabled={isInvalid}
+        onUndo={() => undo(dispatch, state)}
+        onRedo={() => redo(dispatch, state)}
+        onMode={switchMode}
+        onPreview={() => dispatch(lbUi.p("showPreview").record(true), "Show preview")}
+        onSave={async () => {
+          setIsLoading(true);
+          try {
+            const target = PlannerProgramSave_target(friendTarget);
+            if (target.kind === "friend") {
+              await saveFriendProgram(target.ownerId, friendBase ?? target.loadedBase);
+              return;
+            }
+            const exportProgram = Program_exportProgram(state.current.program, settings);
+            exportProgram.settings.exerciseData = settings.exerciseData;
+            exportProgram.settings.workoutSettings = settings.workoutSettings;
+            const saved = await saveProgram(props.client, exportProgram, props.deviceId, plannerBase);
+            if (saved != null) {
+              setPlannerBase(PlannerProgramSave_baseAfterSave(plannerBase, saved));
+              dispatch(lb<IPlannerState>().p("initialEncodedProgram").record(state.encodedProgram), "Save program");
+            }
+          } finally {
+            setIsLoading(false);
+          }
+        }}
+        onTogglePanel={() => dispatch(lbUi.p("sidePanelOpen").record(!isPanelOpen), "Toggle side panel")}
+      />
+
+      <GridSelectionProvider>
+        <div className="flex border-b border-border-prominent bg-background-subtle">
+          <div className={`flex-1 min-w-0 px-4 py-6 md:px-8 lg:pl-24 ${isPanelOpen ? "hidden md:block" : ""}`}>
+            {mode === "grid" && Grid != null && evaluatedProgram != null ? (
+              <Grid
+                state={state}
+                evaluatedProgram={evaluatedProgram}
+                settings={settings}
+                host={gridHost}
+                stickyHeaderHeight={stickyTopPx}
+                plannerDispatch={dispatch}
+              />
+            ) : mode === "full" && state.fulltext != null && fullEvaluation != null ? (
+              <PlannerContentFull
+                fullText={state.fulltext}
+                fullEvaluation={fullEvaluation}
+                exerciseFullNames={exerciseFullNames}
+                settings={settings}
+                dispatch={dispatch}
+              />
+            ) : (
+              <PlannerContentPerDay
+                program={planner}
+                settings={settings}
+                ui={state.ui}
+                evaluatedWeeks={evaluatedWeeks}
+                exerciseFullNames={exerciseFullNames}
+                dispatch={dispatch}
+                onStructure={applyStructure}
+              />
+            )}
+          </div>
+          <aside
+            className={`w-full md:w-72 lg:w-80 shrink-0 border-l border-border-prominent bg-background-default ${
+              isPanelOpen ? "block" : "hidden md:block"
+            }`}
+          >
+            <div
+              className="md:sticky md:overflow-y-auto md:max-h-[calc(100vh-3rem)]"
+              style={{ top: stickyTopPx, overscrollBehavior: "contain" }}
+            >
+              <PlannerSidePanelHost
+                state={state}
+                settings={settings}
+                evaluatedWeeks={evaluatedWeeks}
+                fullEvaluation={fullEvaluation}
+                evaluatedProgram={evaluatedProgram}
+                copiedUrl={showClipboardInfo}
+                isAffiliateLink={!!props.account?.affiliateEnabled && !!props.account?.id}
+                isExportDisabled={isInvalid}
+                dispatch={dispatch}
+                onCopyLink={capabilities.canShare ? copyLink : undefined}
+                onExportImage={
+                  capabilities.canShare
+                    ? () => dispatch(lbUi.p("showPictureExport").record(true), "Show picture export")
+                    : undefined
+                }
+                onVersions={props.shouldSync && props.revisions.length > 0 ? () => setShowRevisions(true) : undefined}
+                onEditSettings={() => dispatch(lbUi.p("showSettingsModal").record(true), "Show settings")}
+              />
+            </div>
+          </aside>
+        </div>
+        {mode === "grid" && !isPanelOpen && (
+          <div className="fixed bottom-0 left-0 right-0 z-30 md:hidden">
+            <GridActionDock />
+          </div>
+        )}
+      </GridSelectionProvider>
+
+      {state.ui.editExerciseModal && (
+        <ModalPlannerSwapScope
+          plannerExercise={state.ui.editExerciseModal.plannerExercise}
+          settings={settings}
+          dispatch={dispatch}
+        />
+      )}
+      {editDetails && (
+        <ModalPlannerEditDetails
+          request={editDetails.request}
+          onClose={(result) => {
+            setEditDetails(undefined);
+            editDetails.onResult(result);
+          }}
+        />
+      )}
       {state.ui.showSettingsModal && (
         <ModalPlannerSettings
           inApp={false}
+          saveStatus={canSaveSettings ? settingsSaveStatus : undefined}
           dispatch={(recording, _desc) => {
             const recordings = Array.isArray(recording) ? recording : [recording];
             setSettings((prev) => recordings.reduce((acc, r) => r.fn(acc), prev));
           }}
           settings={settings}
           onShowEditMuscleGroups={() => {
-            dispatch(lb<IPlannerState>().p("ui").p("showEditMuscleGroups").record(true), "Show muscle groups");
+            dispatch(lbUi.p("showEditMuscleGroups").record(true), "Show muscle groups");
           }}
-          onClose={() =>
-            dispatch(lb<IPlannerState>().p("ui").p("showSettingsModal").record(false), "Close settings modal")
-          }
+          onClose={() => dispatch(lbUi.p("showSettingsModal").record(false), "Close settings modal")}
         />
       )}
       {state.ui.showMuscleGroupsOverride && (
@@ -634,10 +701,7 @@ export function PlannerContent(props: IPlannerContentProps): JSX.Element {
           exerciseType={state.ui.showMuscleGroupsOverride}
           settings={settings}
           onClose={() => {
-            dispatch(
-              lb<IPlannerState>().p("ui").p("showMuscleGroupsOverride").record(undefined),
-              "Close muscles override modal"
-            );
+            dispatch(lbUi.p("showMuscleGroupsOverride").record(undefined), "Close muscles override modal");
           }}
           onNewExerciseData={(newExerciseData) => {
             setSettings(lf(settings).p("exerciseData").set(newExerciseData));
@@ -649,180 +713,42 @@ export function PlannerContent(props: IPlannerContentProps): JSX.Element {
           isFullWidth={true}
           name="program-preview"
           shouldShowClose={true}
-          onClose={() => dispatch(lb<IPlannerState>().pi("ui").p("showPreview").record(false), "Close preview")}
+          onClose={() => {
+            setPreviewUnits(undefined);
+            dispatch(lb<IPlannerState>().pi("ui").p("showPreview").record(false), "Close preview");
+          }}
         >
           <GroupHeader size="large" name="Program Preview" />
           <ProgramPreviewOrPlayground
-            key={settings.units}
+            key={previewSettings.units}
             program={program}
             isMobile={false}
             hasNavbar={false}
             stats={stats}
-            settings={settings}
-            onChangeUnit={(unit) => {
-              setSettings(lf(settings).p("units").set(unit));
-            }}
+            settings={previewSettings}
+            onChangeUnit={setPreviewUnits}
           />
         </Modal>
       )}
       {state.ui.showEditMuscleGroups && (
         <BottomSheetOrModalMuscleGroupsContent
           settings={settings}
-          onClose={() =>
-            dispatch(lb<IPlannerState>().p("ui").p("showEditMuscleGroups").record(false), "Close muscle groups")
-          }
+          onClose={() => dispatch(lbUi.p("showEditMuscleGroups").record(false), "Close muscle groups")}
           onNewSettings={(newSettings) => setSettings(newSettings)}
         />
       )}
-      {modalExerciseUi && (
-        <ModalExercise
+      {state.ui.exercisePicker && ExercisePicker != null && (
+        <ExercisePicker
+          picker={state.ui.exercisePicker}
+          state={state}
+          settings={settings}
           isLoggedIn={!!props.account}
-          isHidden={!modalExerciseUi}
-          shouldAddExternalLinks={true}
-          onChange={(exerciseType, label, shouldClose) => {
-            window.isUndoing = true;
-            if (shouldClose) {
-              dispatch(
-                [
-                  lb<IPlannerState>().p("ui").p("modalExercise").record(undefined),
-                  lb<IPlannerState>().p("ui").p("focusedExercise").record(undefined),
-                ],
-                "Close modal and clear focus"
-              );
-            }
-            if (modalExerciseUi.exerciseType && modalExerciseUi.exerciseKey) {
-              if (!exerciseType) {
-                return;
-              }
-              if (state.fulltext) {
-                const newPlanner: IPlannerProgram = {
-                  vtype: "planner",
-                  name: state.current.program.name,
-                  weeks: PlannerProgram_evaluateText(state.fulltext.text),
-                };
-                const newProgram = { ...program, planner: newPlanner };
-                const newProgramResult = PlannerProgram_replaceAndValidateExercise(
-                  newProgram,
-                  modalExerciseUi.exerciseKey,
-                  exerciseType,
-                  settings
-                );
-                if (newProgramResult.success && newProgramResult.data.planner) {
-                  const newText = PlannerProgram_generateFullText(newProgramResult.data.planner.weeks);
-                  dispatch([lb<IPlannerState>().pi("fulltext").p("text").record(newText)], "Update fulltext");
-                } else if (!newProgramResult.success) {
-                  Dialog_alert(newProgramResult.error);
-                }
-              } else {
-                const newProgramResult = PlannerProgram_replaceAndValidateExercise(
-                  program,
-                  modalExerciseUi.exerciseKey,
-                  exerciseType,
-                  settings
-                );
-                if (newProgramResult.success && newProgramResult.data.planner) {
-                  dispatch(
-                    [lb<IPlannerState>().p("current").p("program").pi("planner").record(newProgramResult.data.planner)],
-                    "Replace exercise"
-                  );
-                } else if (!newProgramResult.success) {
-                  Dialog_alert(newProgramResult.error);
-                }
-              }
-            } else {
-              dispatch(
-                [
-                  state.fulltext
-                    ? lb<IPlannerState>()
-                        .pi("fulltext")
-                        .p("text")
-                        .recordModify((text) => {
-                          if (!exerciseType) {
-                            return text;
-                          }
-                          const line = state.fulltext?.currentLine;
-                          if (line == null) {
-                            return text;
-                          }
-                          const exercise = Exercise_getById(exerciseType.id, settings.exercises);
-                          const lines = text.split("\n");
-                          lines.splice(line, 0, exercise.name);
-                          return lines.join("\n");
-                        })
-                    : lbProgram
-                        .p("weeks")
-                        .i(modalExerciseUi.focusedExercise.weekIndex)
-                        .p("days")
-                        .i(modalExerciseUi.focusedExercise.dayIndex)
-                        .p("exerciseText")
-                        .recordModify((exerciseText) => {
-                          if (!exerciseType) {
-                            return exerciseText;
-                          }
-                          const exercise = Exercise_getById(exerciseType.id, settings.exercises);
-                          return exerciseText + `\n${exercise.name}`;
-                        }),
-                ],
-                "Add exercise"
-              );
-            }
-            dispatch(
-              [
-                lb<IPlannerState>()
-                  .p("ui")
-                  .recordModify((ui) => ui),
-              ],
-              "stop-is-undoing"
-            );
-          }}
-          onCreateOrUpdate={(
-            shouldClose: boolean,
-            name: string,
-            targetMuscles: IMuscle[],
-            synergistMuscles: IMuscle[],
-            types: IExerciseKind[],
-            smallImageUrl?: string,
-            largeImageUrl?: string,
-            exercise?: ICustomExercise
-          ) => {
-            const exercises = Exercise_createOrUpdateCustomExercise(
-              settings.exercises,
-              name,
-              targetMuscles,
-              synergistMuscles,
-              types,
-              smallImageUrl,
-              largeImageUrl,
-              exercise
-            );
-            setSettings(lf(settings).p("exercises").set(exercises));
-            if (exercise) {
-              const newProgram = Program_changeExerciseName(exercise.name, name, state.current.program, {
-                ...settings,
-                exercises,
-              });
-              window.isUndoing = true;
-              dispatch(lbProgram.record(newProgram.planner!), "Update program");
-              dispatch(lbProgram.record(newProgram.planner!), "stop-is-undoing");
-            }
-            if (shouldClose) {
-              dispatch(lb<IPlannerState>().p("ui").p("modalExercise").record(undefined), "Close exercise modal");
-            }
-          }}
-          onDelete={(id) => {
-            setSettings(
-              lf(settings)
-                .p("exercises")
-                .set({ ...settings.exercises, [id]: { ...settings.exercises[id]!, isDeleted: true } })
-            );
-          }}
-          settings={{ ...Settings_build(), exercises: settings.exercises }}
-          customExerciseName={modalExerciseUi.customExerciseName}
-          exerciseType={modalExerciseUi.exerciseType}
-          initialFilterTypes={[...modalExerciseUi.muscleGroups, ...modalExerciseUi.types].map(StringUtils_capitalize)}
+          dispatch={dispatch}
+          onChangeSettings={setSettings}
+          customExercisesLockedReason={capabilities.customExercisesLockedReason}
         />
       )}
-      {state.ui.showPictureExport && (
+      {state.ui.showPictureExport && capabilities.canShare && (
         <ModalPlannerPictureExport
           userId={props.account?.id}
           isChanged={isChanged(state)}
@@ -830,9 +756,7 @@ export function PlannerContent(props: IPlannerContentProps): JSX.Element {
           url={showClipboardInfo ?? getCurrentUrl()}
           settings={settings}
           program={program}
-          onClose={() =>
-            dispatch(lb<IPlannerState>().p("ui").p("showPictureExport").record(false), "Close picture export")
-          }
+          onClose={() => dispatch(lbUi.p("showPictureExport").record(false), "Close picture export")}
         />
       )}
       {showRevisions && props.revisions.length > 0 && (
@@ -845,7 +769,10 @@ export function PlannerContent(props: IPlannerContentProps): JSX.Element {
             window.isUndoing = true;
             dispatch([lbProgram.p("weeks").record(PlannerProgram_evaluateText(text))], "Restore program");
             setShowRevisions(false);
-            dispatch([lb<IPlannerState>().p("fulltext").record(undefined)], "stop-is-undoing");
+            dispatch(
+              [lb<IPlannerState>().p("fulltext").record(undefined), lbUi.p("mode").record("perday")],
+              "stop-is-undoing"
+            );
           }}
         />
       )}

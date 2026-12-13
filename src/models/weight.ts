@@ -1,12 +1,21 @@
-import { CollectionUtils_sort, CollectionUtils_compressArray } from "../utils/collection";
+import { CollectionUtils_sort } from "../utils/collection";
 
-import { IWeight, IUnit, ISettings, IPlate, IPercentage, IExerciseType } from "../types";
+import { IWeight, IUnit, ISettings, IPlate, IPercentage, IExerciseType, IEquipmentSetup, I1RMFormula } from "../types";
+import { Rm1Formula_fromSettings } from "./rm1Formula";
 import { n, MathUtils_roundTo005, MathUtils_round, MathUtils_roundFloat, MathUtils_roundTo000005 } from "../utils/math";
 import {
   Equipment_getUnitOrDefaultForExerciseType,
   Equipment_getEquipmentDataForExerciseType,
-  Equipment_smallestPlate,
+  Equipment_setupIn,
 } from "./equipment";
+import {
+  EquipmentLoadSolver_next,
+  EquipmentLoadSolver_previous,
+  EquipmentLoadSolver_realize,
+  EquipmentLoadSolver_select,
+  IEquipmentLoad,
+  IEquipmentLoadQuery,
+} from "./equipmentLoadSolver";
 import { Exercise_get, Exercise_onerm, Exercise_defaultRounding } from "./exercise";
 
 const prebuiltWeights: Partial<Record<string, IWeight>> = {};
@@ -21,8 +30,8 @@ export function Weight_display(weight: IWeight | IPercentage | number, withUnit:
   }
 }
 
-export function Weight_rpePct(reps: number, rpe: number): IPercentage {
-  return Weight_buildPct(MathUtils_roundTo005(Weight_rpeMultiplier(reps, rpe) * 100));
+export function Weight_rpePct(reps: number, rpe: number, formula: I1RMFormula): IPercentage {
+  return Weight_buildPct(MathUtils_roundTo005(Weight_rpeMultiplier(reps, rpe, formula) * 100));
 }
 
 export function Weight_evaluateWeight(
@@ -105,6 +114,20 @@ export function Weight_parse(str: string): IWeight | undefined {
   }
 }
 
+// Unlike Weight_parse, the number must be a well-formed decimal — strings like "...lb", "+.kg",
+// or "1.2.3lb" are rejected instead of silently coercing to 0 or a truncated value.
+export function Weight_strictParse(str: string): IWeight | undefined {
+  const match = str.match(/^([\-+]?(?:[0-9]+(?:\.[0-9]+)?|\.[0-9]+))\s*(kg|lb)$/);
+  if (!match) {
+    return undefined;
+  }
+  const value = parseFloat(match[1]);
+  if (!isFinite(value)) {
+    return undefined;
+  }
+  return Weight_build(MathUtils_roundFloat(value, 2), match[2] as IUnit);
+}
+
 export function Weight_printOrNumber(weight: IWeight | IPercentage | number): string {
   return typeof weight === "number" ? `${weight}` : Weight_print(weight);
 }
@@ -173,82 +196,57 @@ export function Weight_round(weight: IWeight, settings: ISettings, unit: IUnit, 
   return Weight_calculatePlates(weight, settings, unit, exerciseType).totalWeight;
 }
 
-export function Weight_increment(weight: IWeight, settings: ISettings, exerciseType?: IExerciseType): IWeight {
-  const equipmentData = Equipment_getEquipmentDataForExerciseType(settings, exerciseType);
-  if (equipmentData) {
-    const unit = equipmentData.unit ?? weight.unit;
-    const roundWeight = Weight_round(weight, settings, unit, exerciseType);
-    if (equipmentData.isFixed) {
-      const items = CollectionUtils_sort(
-        equipmentData.fixed.filter((e) => e.unit === unit),
-        (a, b) => Weight_compare(a, b)
-      );
-      const item = items.find((i) => Weight_gt(i, roundWeight));
-      return item ?? items[items.length - 1] ?? roundWeight;
-    } else {
-      const smallestPlate = Weight_multiply(Equipment_smallestPlate(equipmentData, unit), equipmentData.multiplier);
-      let newWeight = roundWeight;
-      let attempt = 0;
-      do {
-        newWeight = Weight_add(newWeight, smallestPlate);
-        attempt += 1;
-      } while (attempt < 20 && Weight_eq(Weight_round(newWeight, settings, unit, exerciseType), roundWeight));
-      return newWeight;
-    }
-  } else {
-    const roundWeight = Weight_round(weight, settings, weight.unit, exerciseType);
-    const rounding = exerciseType ? Exercise_defaultRounding(exerciseType, settings) : 1;
-    return Weight_build(roundWeight.value + rounding, roundWeight.unit);
+function stepWeight(
+  weight: IWeight,
+  settings: ISettings,
+  exerciseType: IExerciseType | undefined,
+  direction: 1 | -1
+): IWeight {
+  const equipmentData = exerciseType ? Equipment_getEquipmentDataForExerciseType(settings, exerciseType) : undefined;
+  if (equipmentData != null) {
+    const setup = Equipment_setupIn(equipmentData, equipmentData.unit ?? weight.unit);
+    const query = { bodyweight: settings.currentBodyweight };
+    const rounded = EquipmentLoadSolver_select(setup, weight, query).total;
+    return direction === 1
+      ? EquipmentLoadSolver_next(setup, rounded, query)
+      : EquipmentLoadSolver_previous(setup, rounded, query);
   }
+  const roundWeight = Weight_round(weight, settings, weight.unit, exerciseType);
+  const rounding = exerciseType ? Exercise_defaultRounding(exerciseType, settings) : 1;
+  return Weight_build(roundWeight.value + direction * rounding, roundWeight.unit);
+}
+
+export function Weight_increment(weight: IWeight, settings: ISettings, exerciseType?: IExerciseType): IWeight {
+  return stepWeight(weight, settings, exerciseType, 1);
 }
 
 export function Weight_decrement(weight: IWeight, settings: ISettings, exerciseType?: IExerciseType): IWeight {
-  const equipmentData = exerciseType ? Equipment_getEquipmentDataForExerciseType(settings, exerciseType) : undefined;
-  if (equipmentData) {
-    const unit = equipmentData.unit ?? weight.unit;
-    const roundWeight = Weight_round(weight, settings, unit, exerciseType);
-    if (equipmentData.isFixed) {
-      const items = CollectionUtils_sort(
-        equipmentData.fixed.filter((e) => e.unit === unit),
-        (a, b) => Weight_compareReverse(a, b)
-      );
-      const item = items.find((i) => Weight_lt(i, roundWeight));
-      return item ?? items[items.length - 1] ?? roundWeight;
-    } else {
-      const smallestPlate = Weight_multiply(Equipment_smallestPlate(equipmentData, unit), equipmentData.multiplier);
-      const subtracted = Weight_subtract(roundWeight, smallestPlate);
-      const newWeight = Weight_round(subtracted, settings, unit, exerciseType);
-      return Weight_build(newWeight.value, newWeight.unit);
-    }
-  } else {
-    const roundWeight = Weight_round(weight, settings, weight.unit, exerciseType);
-    const rounding = exerciseType ? Exercise_defaultRounding(exerciseType, settings) : 1;
-    return Weight_build(roundWeight.value - rounding, roundWeight.unit);
-  }
+  return stepWeight(weight, settings, exerciseType, -1);
 }
 
-export function Weight_getOneRepMax(weight: IWeight, reps: number, rpe?: number): IWeight {
+export function Weight_getOneRepMax(weight: IWeight, reps: number, formula: I1RMFormula, rpe?: number): IWeight {
   if (reps === 0) {
     return Weight_build(0, weight.unit);
   } else if (reps === 1) {
     return weight;
   } else {
-    return Weight_roundTo005(Weight_divide(weight, Weight_rpeMultiplier(reps, rpe ?? 10)));
+    return Weight_roundTo005(Weight_divide(weight, Weight_rpeMultiplier(reps, rpe ?? 10, formula)));
   }
 }
 
-export function Weight_getNRepMax(oneRepMax: IWeight, reps: number): IWeight {
+export function Weight_getNRepMax(oneRepMax: IWeight, reps: number, formula: I1RMFormula): IWeight {
   if (reps === 0) {
     return Weight_build(0, oneRepMax.unit);
   } else if (reps === 1) {
     return oneRepMax;
   } else {
-    return Weight_roundTo005(Weight_multiply(oneRepMax, Weight_rpeMultiplier(reps, 10)));
+    return Weight_roundTo005(Weight_multiply(oneRepMax, Weight_rpeMultiplier(reps, 10, formula)));
   }
 }
 
 export function Weight_getTrainingMax(weight: IWeight, reps: number, settings: ISettings): IWeight {
-  return Weight_round(Weight_multiply(Weight_getOneRepMax(weight, reps), 0.9), settings, weight.unit);
+  const oneRepMax = Weight_getOneRepMax(weight, reps, Rm1Formula_fromSettings(settings));
+  return Weight_round(Weight_multiply(oneRepMax, 0.9), settings, weight.unit);
 }
 
 export function Weight_platesWeight(plates: IPlate[]): IWeight {
@@ -259,25 +257,6 @@ export function Weight_platesWeight(plates: IPlate[]): IWeight {
   );
 }
 
-export function Weight_formatOneSide(settings: ISettings, platesArr: IPlate[], exerciseType: IExerciseType): string {
-  const equipmentSettings = Equipment_getEquipmentDataForExerciseType(settings, exerciseType);
-  const plates: IPlate[] = JSON.parse(JSON.stringify(platesArr));
-  plates.sort((a, b) => Weight_compareReverse(a.weight, b.weight));
-  const arr: number[] = [];
-  const multiplier = equipmentSettings?.multiplier ?? 1;
-  while (true) {
-    const plate = plates.find((p) => p.num >= multiplier);
-    if (plate != null) {
-      arr.push(plate.weight.value);
-      plate.num -= multiplier;
-    } else {
-      break;
-    }
-  }
-
-  return CollectionUtils_compressArray(arr, 3).join("/");
-}
-
 export function Weight_roundTo005(weight: IWeight): IWeight {
   return Weight_build(MathUtils_roundTo005(weight.value), weight.unit);
 }
@@ -286,54 +265,87 @@ export function Weight_roundTo000005(weight: IWeight): IWeight {
   return Weight_build(MathUtils_roundTo000005(weight.value), weight.unit);
 }
 
+interface IPlatesCalculation {
+  plates: IPlate[];
+  totalWeight: IWeight;
+  load?: IEquipmentLoad;
+}
+
+export function Weight_loadPlates(load: IEquipmentLoad): IPlate[] {
+  const instruction = load.instruction;
+  if (instruction?.type !== "plates" || instruction.horns.length !== 1) {
+    return [];
+  }
+  return instruction.horns[0].plates.map((p) => ({
+    weight: Weight_build(p.weight, load.unit),
+    num: p.num * instruction.sides,
+  }));
+}
+
+function calculateLoad(
+  allWeight: IWeight,
+  settings: ISettings,
+  units: IUnit,
+  exerciseType: IExerciseType,
+  warmup?: IEquipmentLoadQuery["warmup"]
+): IPlatesCalculation {
+  const equipmentData = Equipment_getEquipmentDataForExerciseType(settings, exerciseType);
+  if (equipmentData == null) {
+    const rounding = Exercise_defaultRounding(exerciseType, settings);
+    const rounded = Weight_build(MathUtils_round(allWeight.value, rounding), allWeight.unit);
+    return { plates: [], totalWeight: rounded };
+  }
+  const setup = Equipment_setupIn(equipmentData, units);
+  const load = EquipmentLoadSolver_select(setup, allWeight, { bodyweight: settings.currentBodyweight, warmup });
+  return { plates: Weight_loadPlates(load), totalWeight: load.total, load };
+}
+
 export function Weight_calculatePlates(
   allWeight: IWeight,
   settings: ISettings,
   units: IUnit,
   exerciseType: IExerciseType
-): { plates: IPlate[]; platesWeight: IWeight; totalWeight: IWeight } {
-  const equipmentData = Equipment_getEquipmentDataForExerciseType(settings, exerciseType);
-  if (equipmentData == null) {
-    const rounding = Exercise_defaultRounding(exerciseType, settings);
-    allWeight = Weight_build(MathUtils_round(allWeight.value, rounding), allWeight.unit);
-    return { plates: [], platesWeight: allWeight, totalWeight: allWeight };
-  }
+): IPlatesCalculation {
+  return calculateLoad(allWeight, settings, units, exerciseType);
+}
 
-  const absAllWeight = Weight_abs(allWeight);
-  const inverted = allWeight.value < 0;
-  if (equipmentData.isFixed) {
-    const fixed = CollectionUtils_sort(
-      equipmentData.fixed.filter((w) => w.unit === (equipmentData.unit ?? units)),
-      (a, b) => b.value - a.value
-    );
-    const weight = fixed.find((w) => Weight_lte(w, absAllWeight)) || fixed[fixed.length - 1] || absAllWeight;
-    let roundedWeight = Weight_roundTo005(weight);
-    roundedWeight = inverted ? Weight_invert(roundedWeight) : roundedWeight;
-    return { plates: [], platesWeight: roundedWeight, totalWeight: roundedWeight };
+export function Weight_roundWarmup(
+  weight: IWeight,
+  settings: ISettings,
+  unit: IUnit,
+  exerciseType: IExerciseType | undefined,
+  firstWorkingWeight: IWeight | undefined
+): IWeight {
+  const converted = Weight_convertTo(weight, unit);
+  if (exerciseType == null) {
+    return Weight_roundTo005(converted);
   }
-  const availablePlatesArr = equipmentData.plates.filter((p) => p.weight.unit === units);
-  const barWeight =
-    equipmentData.useBodyweightForBar && settings.currentBodyweight
-      ? settings.currentBodyweight
-      : equipmentData.bar[units];
-  const multiplier = equipmentData.multiplier || 1;
-  const isAssisting = equipmentData.isAssisting || false;
-  const weight = Weight_roundTo000005(Weight_subtract(absAllWeight, barWeight));
-  const availablePlates: IPlate[] = JSON.parse(JSON.stringify(availablePlatesArr));
-  availablePlates.sort((a, b) => Weight_compareReverse(a.weight, b.weight));
-  const plates: IPlate[] = calculatePlatesInternalFast(weight, availablePlates, multiplier, isAssisting);
-  const total = plates.reduce(
-    (memo, plate) => {
-      const weightToAdd = Weight_multiply(plate.weight, plate.num);
-      return isAssisting ? Weight_subtract(memo, weightToAdd) : Weight_add(memo, weightToAdd);
-    },
-    Weight_build(0, allWeight.unit)
-  );
-  const totalWeight = Weight_roundTo000005(
-    inverted ? Weight_invert(Weight_add(total, barWeight)) : Weight_add(total, barWeight)
-  );
-  const thePlatesWeight = inverted ? Weight_invert(total) : total;
-  return { plates, platesWeight: thePlatesWeight, totalWeight };
+  return calculateLoad(converted, settings, unit, exerciseType, { firstWorkingWeight }).totalWeight;
+}
+
+export function Weight_setupForExercise(
+  weight: IWeight,
+  settings: ISettings,
+  exerciseType: IExerciseType
+): IEquipmentSetup | undefined {
+  const equipmentData = Equipment_getEquipmentDataForExerciseType(settings, exerciseType);
+  return equipmentData != null ? Equipment_setupIn(equipmentData, equipmentData.unit ?? weight.unit) : undefined;
+}
+
+export function Weight_realizeLoad(
+  weight: IWeight,
+  settings: ISettings,
+  exerciseType: IExerciseType,
+  isWarmup: boolean
+): IEquipmentLoad | undefined {
+  const setup = Weight_setupForExercise(weight, settings, exerciseType);
+  if (setup == null) {
+    return undefined;
+  }
+  return EquipmentLoadSolver_realize(setup, weight, {
+    bodyweight: settings.currentBodyweight,
+    ...(isWarmup ? { warmup: {} } : {}),
+  });
 }
 
 export function Weight_abs(weight: IWeight): IWeight {
@@ -342,101 +354,6 @@ export function Weight_abs(weight: IWeight): IWeight {
 
 export function Weight_invert(weight: IWeight): IWeight {
   return Weight_build(-weight.value, weight.unit);
-}
-
-function calculatePlatesInternalFast(
-  weight: IWeight,
-  availablePlates: IPlate[],
-  multiplier: number,
-  isAssisting: boolean
-): IPlate[] {
-  const targetValue = isAssisting ? -weight.value : weight.value;
-  if (targetValue <= 0) {
-    return [];
-  }
-
-  const plateTypes: { weight: IWeight; unitWeight: number; maxUnits: number }[] = [];
-  for (const p of availablePlates) {
-    if (p.num >= multiplier) {
-      plateTypes.push({
-        weight: p.weight,
-        unitWeight: p.weight.value * multiplier,
-        maxUnits: Math.floor(p.num / multiplier),
-      });
-    }
-  }
-  if (plateTypes.length === 0) {
-    return [];
-  }
-
-  // Convert to integers for exact arithmetic
-  const allValues = [targetValue, ...plateTypes.map((p) => p.unitWeight)];
-  let maxDecimals = 0;
-  for (const v of allValues) {
-    const s = v.toString();
-    const dot = s.indexOf(".");
-    if (dot >= 0) {
-      maxDecimals = Math.max(maxDecimals, s.length - dot - 1);
-    }
-  }
-  const precision = Math.pow(10, Math.min(maxDecimals, 6));
-  const intTarget = Math.round(targetValue * precision);
-  const intWeights = plateTypes.map((p) => Math.round(p.unitWeight * precision));
-
-  // Max contribution from plates at index i and beyond (for pruning)
-  const maxFrom = new Array(plateTypes.length + 1).fill(0);
-  for (let i = plateTypes.length - 1; i >= 0; i--) {
-    maxFrom[i] = maxFrom[i + 1] + intWeights[i] * plateTypes[i].maxUnits;
-  }
-
-  const best = new Array(plateTypes.length).fill(0);
-  const current = new Array(plateTypes.length).fill(0);
-  let bestRemaining = intTarget + 1;
-  let iterations = 0;
-
-  function search(index: number, remaining: number): void {
-    if (bestRemaining === 0 || iterations >= 10000) {
-      return;
-    }
-    if (remaining === 0 || index >= plateTypes.length) {
-      if (remaining < bestRemaining) {
-        bestRemaining = remaining;
-        for (let i = 0; i < index; i++) {
-          best[i] = current[i];
-        }
-        for (let i = index; i < plateTypes.length; i++) {
-          best[i] = 0;
-        }
-      }
-      return;
-    }
-
-    iterations += 1;
-    const w = intWeights[index];
-    const maxCount = Math.min(plateTypes[index].maxUnits, w > 0 ? Math.floor(remaining / w) : 0);
-
-    for (let count = maxCount; count >= 0; count--) {
-      const newRemaining = remaining - count * w;
-      if (newRemaining - maxFrom[index + 1] >= bestRemaining) {
-        continue;
-      }
-      current[index] = count;
-      search(index + 1, newRemaining);
-      if (bestRemaining === 0) {
-        return;
-      }
-    }
-  }
-
-  search(0, intTarget);
-
-  const plates: IPlate[] = [];
-  for (let i = 0; i < plateTypes.length; i++) {
-    if (best[i] > 0) {
-      plates.push({ weight: plateTypes[i].weight, num: best[i] * multiplier });
-    }
-  }
-  return plates;
 }
 
 export function Weight_add(weight: IWeight, value: IWeight | number): IWeight {
@@ -672,25 +589,52 @@ export function Weight_calculateRepMax(
   knownRpe: number,
   knownWeight: number,
   targetReps: number,
-  targetRpe: number
+  targetRpe: number,
+  formula: I1RMFormula
 ): number {
-  const knownRpeMultiplier = Weight_rpeMultiplier(knownReps, knownRpe);
+  const knownRpeMultiplier = Weight_rpeMultiplier(knownReps, knownRpe, formula);
   const onerm = knownWeight / knownRpeMultiplier;
-  const targetRpeMultiplier = Weight_rpeMultiplier(targetReps, targetRpe);
+  const targetRpeMultiplier = Weight_rpeMultiplier(targetReps, targetRpe, formula);
   return Math.round(onerm * targetRpeMultiplier);
 }
 
-export function Weight_rpeMultiplier(reps: number, rpe: number): number {
+export function Weight_rpeMultiplier(reps: number, rpe: number, formula: I1RMFormula): number {
   if (reps === 1 && rpe === 10) {
     return 1;
   }
-  reps = Math.max(Math.min(reps, 24), 1);
+  reps = Math.max(Math.min(reps, MAX_RPE_REPS), 1);
   rpe = Math.max(Math.min(rpe, 10), 1);
-
-  const x = 10.0 - rpe + (reps - 1);
-  if (x >= 16) {
-    return 0.5;
+  const repsToFailure = reps + 10 - rpe;
+  switch (formula) {
+    case "rts":
+      return Weight_rtsMultiplier(reps, rpe);
+    case "epley":
+      return 1 / (1 + repsToFailure / 30);
+    case "brzycki":
+      return (37 - Math.min(repsToFailure, BRZYCKI_MAX_REPS)) / 36;
+    case "lombardi":
+      return Math.pow(repsToFailure, -0.1);
   }
+}
+
+function Weight_rtsMultiplier(reps: number, rpe: number): number {
+  const x = 10.0 - rpe + (reps - 1);
+  // The RTS chart covers 1-12 reps at RPE 6-10 (x <= 15). Its straight-line fit reaches 0 at x ≈ 37.
+  if (x >= RTS_CHART_EDGE) {
+    return Weight_rtsChartFit(RTS_CHART_EDGE) * Weight_epleyRatio(RTS_CHART_EDGE, x);
+  }
+  return Weight_rtsChartFit(x);
+}
+
+const MAX_RPE_REPS = 30;
+const BRZYCKI_MAX_REPS = 30;
+const RTS_CHART_EDGE = 16;
+
+function Weight_epleyRatio(fromX: number, toX: number): number {
+  return (30 + fromX + 1) / (30 + toX + 1);
+}
+
+function Weight_rtsChartFit(x: number): number {
   // The formula is taken from
   // https://gitlab.com/openpowerlifting/plsource/-/blob/ba5194be6daa08d082bb1b7959d6f47b82e7802c/static/rpe-calc/index.html#L224
   const intersection = 2.92;

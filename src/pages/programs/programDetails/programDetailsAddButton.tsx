@@ -3,6 +3,7 @@ import { IProgram, ISettings } from "../../../types";
 import { Dialog_alert, Dialog_confirm } from "../../../utils/dialog";
 import { Program_exportProgram } from "../../../models/program";
 import { Service } from "../../../api/service";
+import { DeviceId_get } from "../../../utils/deviceId";
 import {
   PlannerProgram_hasNonSelectedWeightUnit,
   PlannerProgram_switchToUnit,
@@ -12,6 +13,7 @@ import { Button } from "../../../components/button";
 import { IconSpinner } from "../../../components/icons/iconSpinner";
 import { UidFactory_generateUid } from "../../../utils/generator";
 import { Tailwind_semantic } from "../../../utils/tailwindConfig";
+import { track } from "../../../utils/posthog";
 
 declare let __HOST__: string;
 
@@ -33,6 +35,7 @@ export function ProgramDetailsAddButton(props: IProps): JSX.Element {
       kind={props.isLoggedIn ? "purple" : "grayv2"}
       disabled={isLoading}
       onClick={async () => {
+        track({ name: "add_program_to_account" });
         if (!props.isLoggedIn) {
           Dialog_alert("You should be logged in");
           return;
@@ -56,9 +59,9 @@ export function ProgramDetailsAddButton(props: IProps): JSX.Element {
         }
         setIsLoading(true);
         const service = new Service(props.client);
-        const result = await service.postSaveProgram(exportProgram);
+        const result = await service.postSaveProgram(exportProgram, await DeviceId_get(), "program-details");
         if (result.success) {
-          window.location.href = `${__HOST__}/user/p/${result.data}`;
+          window.location.href = `${__HOST__}/user/p/${result.data.id}`;
         } else {
           Dialog_alert("Failed to save the program");
           setIsLoading(false);

@@ -1,4 +1,7 @@
 import type { JSX } from "react";
+import { View } from "react-native";
+import { Text } from "../primitives/text";
+import { LinkButton } from "../linkButton";
 import { BottomSheet } from "../bottomSheet";
 import { IEvaluatedProgram } from "../../models/program";
 import {
@@ -15,12 +18,16 @@ import { ExercisePickerSettings, IExercisePickerSettings } from "./exercisePicke
 import { ExercisePickerCustomExercise } from "./exercisePickerCustomExercise";
 import { lb } from "lens-shmens";
 import { buildCustomLensDispatch } from "../../ducks/types";
+import { useAndroidBack } from "../../navigation/useAndroidBack";
+import { ExercisePickerBack_canPop, ExercisePickerBack_pop } from "./exercisePickerBack";
 
 interface IExercisePickerContentProps {
   isLoggedIn: boolean;
+  useInlineModals?: boolean;
   settings: ISettings;
   exercisePicker: IExercisePickerState;
   usedExerciseTypes: IExerciseType[];
+  programExerciseTypes?: IExerciseType[];
   onStar: (key: string) => void;
   onChangeSettings: (settings: IExercisePickerSettings) => void;
   onChangeCustomExercise: (action: "upsert" | "delete", exercise: ICustomExercise, notes?: string) => void;
@@ -28,12 +35,16 @@ interface IExercisePickerContentProps {
   dispatch: ILensDispatch<IExercisePickerState>;
   evaluatedProgram?: IEvaluatedProgram;
   onClose: () => void;
+  customExercisesLockedReason?: string;
 }
 
 export function ExercisePickerContent(props: IExercisePickerContentProps): JSX.Element {
   const { evaluatedProgram } = props;
   const state = props.exercisePicker;
   const currentScreen = state.screenStack[state.screenStack.length - 1] ?? "exercisePicker";
+  useAndroidBack(ExercisePickerBack_canPop(state), () => {
+    props.dispatch(lb<IExercisePickerState>().record(ExercisePickerBack_pop(state)), "Android back in exercise picker");
+  });
   if (currentScreen === "exercisePicker") {
     return (
       <ExercisePickerMain
@@ -41,6 +52,7 @@ export function ExercisePickerContent(props: IExercisePickerContentProps): JSX.E
         onStar={props.onStar}
         isHidden={false}
         usedExerciseTypes={props.usedExerciseTypes}
+        programExerciseTypes={props.programExerciseTypes}
         onChoose={props.onChoose}
         state={state}
         settings={props.settings}
@@ -61,11 +73,26 @@ export function ExercisePickerContent(props: IExercisePickerContentProps): JSX.E
         onChangeSettings={props.onChangeSettings}
       />
     );
+  } else if (currentScreen === "customExercise" && props.customExercisesLockedReason != null) {
+    return (
+      <View className="items-center gap-4 p-6">
+        <Text className="text-center text-text-secondary">{props.customExercisesLockedReason}</Text>
+        <LinkButton
+          name="custom-exercise-locked-back"
+          onClick={() =>
+            props.dispatch(lb<IExercisePickerState>().record(ExercisePickerBack_pop(state)), "Back from locked custom")
+          }
+        >
+          Back
+        </LinkButton>
+      </View>
+    );
   } else if (currentScreen === "customExercise" && state.editCustomExercise != null) {
     const originalExercise = props.settings.exercises[state.editCustomExercise.id];
     return (
       <ExercisePickerCustomExercise
         screenStack={state.screenStack}
+        useInlineModals={props.useInlineModals}
         settings={props.settings}
         showMuscles={!!state.showMuscles}
         isLoggedIn={props.isLoggedIn}
@@ -77,16 +104,8 @@ export function ExercisePickerContent(props: IExercisePickerContentProps): JSX.E
           props.onChangeCustomExercise(action, exercise, notes);
         }}
         onGoBack={(desc) => {
-          if (state.screenStack.length > 1) {
-            props.dispatch(
-              [
-                lb<IExercisePickerState>()
-                  .p("screenStack")
-                  .recordModify((stack) => stack.slice(0, -1)),
-                lb<IExercisePickerState>().p("editCustomExercise").record(undefined),
-              ],
-              desc
-            );
+          if (ExercisePickerBack_canPop(state)) {
+            props.dispatch(lb<IExercisePickerState>().record(ExercisePickerBack_pop(state)), desc);
           } else {
             props.onClose();
           }

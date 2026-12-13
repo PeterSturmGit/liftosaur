@@ -17,23 +17,90 @@ enum SelectedField {
     case weight
 }
 
+// Crown edits are written to storage on a debounce (running the JS engine on every detent is too slow),
+// which leaves a window where what's on screen isn't yet in storage. This tracks those in-flight writes so
+// the two places that care can ask: completion folds still-pending values into itself instead of racing
+// them, and an incoming workout snapshot doesn't overwrite a field the user is still dialing.
+@MainActor
+final class PendingSetEdits {
+    private struct Key: Hashable {
+        let exerciseIndex: Int
+        let setIndex: Int
+        let field: SelectedField
+    }
+
+    private var tasks: [Key: Task<Void, Never>] = [:]
+    private var generations: [Key: Int] = [:]
+    private var lastGeneration: Int = 0
+
+    func schedule(exerciseIndex: Int, setIndex: Int, field: SelectedField, commit: @escaping () async -> Void) {
+        let key = Key(exerciseIndex: exerciseIndex, setIndex: setIndex, field: field)
+        tasks[key]?.cancel()
+        lastGeneration += 1
+        let generation = lastGeneration
+        generations[key] = generation
+        // The edit stays marked in-flight until the commit actually lands, not just until the debounce
+        // elapses — the storage round-trip is the slow part, and clearing at the start of it would let a
+        // snapshot arriving mid-write reset the field, or a completion in that window carry nothing.
+        tasks[key] = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: kDebounceNs)
+            guard !Task.isCancelled else { return }
+            await commit()
+            // A newer edit (or a completion that took this one over) may have replaced the entry while the
+            // commit was in flight; only the write that still owns the field may clear it.
+            guard generations[key] == generation else { return }
+            generations[key] = nil
+            tasks[key] = nil
+        }
+    }
+
+    func hasPending(exerciseIndex: Int, setIndex: Int, field: SelectedField) -> Bool {
+        tasks[Key(exerciseIndex: exerciseIndex, setIndex: setIndex, field: field)] != nil
+    }
+
+    // Cancels the pending writes for a set and hands back the values they would have written, so the caller
+    // can carry them instead. Callers that don't carry them would drop the edit, so this must not be used to
+    // merely discard. Untouched fields stay nil — see WatchSetLogValues.
+    func takePending(exerciseIndex: Int, setIndex: Int, from input: ExerciseScreen.SetInput) -> WatchSetLogValues {
+        var values = WatchSetLogValues()
+        for field in [SelectedField.reps, .repsLeft, .weight] {
+            let key = Key(exerciseIndex: exerciseIndex, setIndex: setIndex, field: field)
+            guard let task = tasks[key] else { continue }
+            task.cancel()
+            tasks[key] = nil
+            generations[key] = nil
+            switch field {
+            case .reps: values.reps = input.reps
+            case .repsLeft: values.repsLeft = input.repsLeft
+            case .weight: values.weight = input.weight
+            case .none: break
+            }
+        }
+        return values
+    }
+}
+
 struct ExerciseScreen: View {
     @StateObject private var workoutManager = WorkoutManager.shared
     let initialExerciseIndex: Int
     let startTime: Date?
     let heartRate: Double?
     let isCompletingSet: Bool
-    let onComplete: (Int, Int, Int, Double) async -> Void  // entryIndex, setIndex, reps, weight
+    let onComplete: (Int, Int, WatchSetLogValues) async -> Void  // entryIndex, setIndex, uncommitted crown edits
     let onGetNextEntryAndSetIndex: (Int, Int) async -> WatchNextEntryAndSetIndex?  // entryIndex, setIndex -> next entry/set
     let onGetValidWeights: (Int, Double, String?) async -> WatchValidWeights?  // entryIndex, currentWeight, unit -> validWeights
     let onUpdateReps: (Int, Int, Int) async -> Void  // entryIndex, setIndex, reps
     let onUpdateRepsLeft: (Int, Int, Int) async -> Void  // entryIndex, setIndex, repsLeft
     let onUpdateWeight: (Int, Int, Double) async -> Void  // entryIndex, setIndex, weight
+    let onUpdateCompletedSetTimer: (Int, Int, Int, Int?) async -> Void  // entryIndex, setIndex, seconds (<0 clears), secondsLeft
     let onGetAmrapModal: () async -> WatchAmrapModal?
     let onCompleteSetWithAmrap: (Int?, Int?, Double?, Double?, [String: Any]?) async -> Void
     let restTimer: WatchRestTimer?
     let onAdjustRestTimer: (Int) async -> Void
     let onStopRestTimer: () async -> Void
+    let onRecordSetTimer: (Int, Int, Bool, Int) async -> Void  // entryIndex, setIndex, keepTiming, seconds
+    let onCloseSetTimer: () async -> Void
+    let onCheckSetTimer: () async -> Void
     let onAddSet: (Int) async -> Void  // entryIndex
     let onDeleteSet: (Int, Int) async -> Void  // entryIndex, setIndex
     let onBack: () -> Void
@@ -58,6 +125,7 @@ struct ExerciseScreen: View {
     @State private var localRestTimer: WatchRestTimer? = nil
     @State private var restTimerElapsed: Int = 0
     @State private var showRestTimerScreen: Bool = false
+    @State private var pendingEdits = PendingSetEdits()
     @FocusState private var isExerciseNavigationFocused: Bool
 
     struct SetInput {
@@ -79,6 +147,10 @@ struct ExerciseScreen: View {
                     }
             }
         }
+        // The set-timer overlay covers this screen but not the navigation chrome, so the back chevron would
+        // sit on top of the overlay's own X and navigate away with the clock still running. The sheet used
+        // to hide it for us.
+        .navigationBarBackButtonHidden(workoutManager.setTimerModal != nil)
     }
 
     @ViewBuilder
@@ -98,8 +170,9 @@ struct ExerciseScreen: View {
                         elapsedTime: elapsedTime,
                         selectedField: $selectedField,
                         isCompletingSet: isCompletingSet,
-                        onComplete: { setIndex, reps, weight in
-                            await onComplete(exerciseIndex, setIndex, reps, weight)
+                        pendingEdits: pendingEdits,
+                        onComplete: { setIndex, values in
+                            await onComplete(exerciseIndex, setIndex, values)
                             // Refresh rest timer after set completion
                             updateRestTimerElapsed()
                             // Check if AMRAP modal is needed
@@ -127,6 +200,9 @@ struct ExerciseScreen: View {
                         },
                         onUpdateWeight: { setIndex, weight in
                             await onUpdateWeight(exerciseIndex, setIndex, weight)
+                        },
+                        onUpdateCompletedSetTimer: { setIndex, seconds, secondsLeft in
+                            await onUpdateCompletedSetTimer(exerciseIndex, setIndex, seconds, secondsLeft)
                         },
                         onAddSet: {
                             await onAddSet(exerciseIndex)
@@ -159,6 +235,11 @@ struct ExerciseScreen: View {
                     .padding(.vertical, 6)
                     .background(Color.black.opacity(0.6))
                     .cornerRadius(10)
+                    // Hit slop below the pill only. The pill itself sits inside the navbar strip, where
+                    // watchOS swallows the touch and pages the TabView back to the first exercise; this
+                    // reaches down past that strip so there is somewhere tappable. Applied after the
+                    // background so the visible pill doesn't move, and before contentShape so it counts.
+                    .padding(.bottom, 16)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -238,6 +319,45 @@ struct ExerciseScreen: View {
                 )
             }
         }
+        // An overlay rather than a sheet, and that is load-bearing: watchOS freezes a sheet's content in the
+        // Always-On dimmed state, so a countdown presented in one stops the moment the wrist drops - exactly
+        // when you need it. Inline in this hierarchy it keeps updating, because the workout session buys the
+        // whole screen ~1Hz redraws. Still bound to the published clock state, so completing a timed set, an
+        // `auto` advance, or a clock started on the phone all show it automatically, and it goes away the
+        // moment the clock clears. Discard is now the screen's own X (onDismiss) - there is no sheet chrome.
+        .overlay {
+            if workoutManager.setTimerModal != nil {
+                SetTimerScreen(
+                workoutManager: workoutManager,
+                heartRate: heartRate,
+                onRecord: { seconds in
+                    guard let modal = workoutManager.setTimerModal else { return }
+                    // The set closes into rest; the cursor advance is handled centrally when setTimerModal
+                    // clears (see onChange below). A timed AMRAP set still needs its reps/weight here.
+                    await onRecordSetTimer(modal.entryIndex, modal.setIndex, false, seconds)
+                    _ = await presentAmrapAfterSetTimer()
+                },
+                onKeep: { seconds in
+                    guard let modal = workoutManager.setTimerModal else { return }
+                    // The clock keeps running (set is logged but not closed). A timed AMRAP set still needs its
+                    // reps/weight, so present the amrap prompt if it opened; otherwise stay on this screen (the
+                    // overlay comes back on its own once amrap resolves and the clock is set again).
+                    await onRecordSetTimer(modal.entryIndex, modal.setIndex, true, seconds)
+                    _ = await presentAmrapAfterSetTimer()
+                },
+                onCheck: {
+                    await runCheckSetTimer()
+                },
+                onStartNow: {
+                    await workoutManager.startSetTimerWork()
+                },
+                onDismiss: {
+                    Task { await onCloseSetTimer() }
+                }
+                )
+                .background(LiftosaurColor.backgroundDefault.ignoresSafeArea())
+            }
+        }
         .onAppear {
             currentExerciseIndex = initialExerciseIndex
             crownExerciseValue = Double(initialExerciseIndex) * kCrownScale + 1.0
@@ -253,56 +373,115 @@ struct ExerciseScreen: View {
             localRestTimer = newValue
             updateRestTimerElapsed()
         }
+        .onChange(of: workoutManager.setTimerModal) { oldValue, newValue in
+            // The set timer closed into a rest: it auto-completed at the target, a "Log & keep" set auto-closed,
+            // or it was recorded/discarded-after-logging. The model advanced but our local set cursor is still on
+            // the finished set, so move it to the next set like a normal completion does. Gated on "a rest is now
+            // active" so we don't advance on an AMRAP yield (no rest yet) or a discard that recorded nothing —
+            // and on no amrap pending so we never skip past a set that still needs its reps/weight.
+            if let finished = oldValue, newValue == nil, workoutManager.restTimer != nil, amrapModal == nil {
+                Task { await advanceCursorAfterSetTimer(entryIndex: finished.entryIndex, setIndex: finished.setIndex) }
+            }
+        }
         .onChange(of: currentExerciseIndex) { _, newValue in
-            selectedField = .none
-            crownExerciseValue = Double(newValue) * kCrownScale + 1.0
+            handleCurrentExerciseIndexChange(newValue)
+        }
+        .onChange(of: workoutManager.activeWorkout?.currentEntryIndex) { _, newIndex in
+            handleRemoteEntryIndexChange(newIndex)
         }
         .onChange(of: workoutManager.activeWorkout) { _, newWorkout in
-            guard let newWorkout = newWorkout else { return }
-            inputValues = newWorkout.exercises.map { exercise in
-                exercise.sets.map { set in
-                    SetInput(
-                        reps: set.completedReps ?? set.reps ?? 0,
-                        repsLeft: set.completedRepsLeft ?? set.reps ?? 0,
-                        weight: set.completedWeight?.value ?? set.weight?.value ?? 0
-                    )
+            handleActiveWorkoutChange(newWorkout)
+        }
+        .onChange(of: workoutManager.setsCompletedDuringSync) { _, completedSetInfo in
+            handleSetsCompletedDuringSync(completedSetInfo)
+        }
+    }
+
+    // Extracted from `body` to keep the view's modifier chain small enough for the Swift type-checker.
+    @MainActor
+    private func handleCurrentExerciseIndexChange(_ newValue: Int) {
+        selectedField = .none
+        crownExerciseValue = Double(newValue) * kCrownScale + 1.0
+        // Sync the shown exercise to the phone. The engine no-ops when unchanged, so a move that merely
+        // reflects an incoming remote change (handled below) doesn't echo back into a loop.
+        Task { await workoutManager.setCurrentEntryIndex(newValue) }
+    }
+
+    @MainActor
+    private func handleRemoteEntryIndexChange(_ newIndex: Int?) {
+        // The shown exercise changed elsewhere — a switch on the phone, or an auto-advance recorded into
+        // storage — so follow it. Guarded against the value the watch itself just set so it never fights the
+        // local cursor.
+        let exerciseCount = workout?.exercises.count ?? 0
+        guard let newIndex = newIndex, newIndex != currentExerciseIndex, newIndex < exerciseCount else { return }
+        withAnimation { currentExerciseIndex = newIndex }
+    }
+
+    @MainActor
+    private func handleActiveWorkoutChange(_ newWorkout: WatchWorkout?) {
+        guard let newWorkout = newWorkout else { return }
+        let previousInputValues = inputValues
+        inputValues = newWorkout.exercises.enumerated().map { exerciseIndex, exercise in
+            exercise.sets.enumerated().map { setIndex, set in
+                var input = SetInput(
+                    reps: set.completedReps ?? set.reps ?? 0,
+                    repsLeft: set.completedRepsLeft ?? set.reps ?? 0,
+                    weight: set.completedWeight?.value ?? set.weight?.value ?? 0
+                )
+                // Snapshots land on every mutation and on every incoming phone sync. A field whose write is
+                // still debouncing isn't in this one yet, so taking its value would snap the number back to
+                // the stored one under the user mid-scroll.
+                guard exerciseIndex < previousInputValues.count,
+                      setIndex < previousInputValues[exerciseIndex].count else { return input }
+                let previous = previousInputValues[exerciseIndex][setIndex]
+                if pendingEdits.hasPending(exerciseIndex: exerciseIndex, setIndex: setIndex, field: .reps) {
+                    input.reps = previous.reps
                 }
+                if pendingEdits.hasPending(exerciseIndex: exerciseIndex, setIndex: setIndex, field: .repsLeft) {
+                    input.repsLeft = previous.repsLeft
+                }
+                if pendingEdits.hasPending(exerciseIndex: exerciseIndex, setIndex: setIndex, field: .weight) {
+                    input.weight = previous.weight
+                }
+                return input
             }
-            if currentSetIndices.count != newWorkout.exercises.count {
-                currentSetIndices = newWorkout.exercises.map { exercise in
-                    exercise.sets.firstIndex(where: { $0.isCompleted != true }) ?? 0
-                }
-            } else {
-                // Clamp currentSetIndices to valid range (e.g., after deleting a set)
-                for i in 0..<currentSetIndices.count {
-                    let maxIndex = max(0, newWorkout.exercises[i].sets.count - 1)
-                    if currentSetIndices[i] > maxIndex {
-                        currentSetIndices[i] = maxIndex
-                    }
+        }
+        if currentSetIndices.count != newWorkout.exercises.count {
+            currentSetIndices = newWorkout.exercises.map { exercise in
+                exercise.sets.firstIndex(where: { $0.isCompleted != true }) ?? 0
+            }
+        } else {
+            // Clamp currentSetIndices to valid range (e.g., after deleting a set)
+            for i in 0..<currentSetIndices.count {
+                let maxIndex = max(0, newWorkout.exercises[i].sets.count - 1)
+                if currentSetIndices[i] > maxIndex {
+                    currentSetIndices[i] = maxIndex
                 }
             }
         }
-        .onChange(of: workoutManager.setsCompletedDuringSync) { _, completedSetInfo in
-            guard let completedSetInfo = completedSetInfo else { return }
-            workoutManager.setsCompletedDuringSync = nil
-            let entryIndex = completedSetInfo.entryIndex
-            let setIndex = completedSetInfo.setIndex
-            Logger.workout.info(" setsCompletedDuringSync: set completed at entry \(entryIndex), set \(setIndex)")
-            Task {
-                if let next = await onGetNextEntryAndSetIndex(entryIndex, setIndex) {
-                    Logger.workout.info(" setsCompletedDuringSync: will navigate to entry \(next.entryIndex), set \(next.setIndex)")
-                    selectedField = .none
-                    withAnimation {
-                        currentExerciseIndex = next.entryIndex
-                        if next.entryIndex < currentSetIndices.count {
-                            currentSetIndices[next.entryIndex] = next.setIndex
-                        }
+    }
+
+    @MainActor
+    private func handleSetsCompletedDuringSync(_ completedSetInfo: CompletedSetInfo?) {
+        guard let completedSetInfo = completedSetInfo else { return }
+        workoutManager.setsCompletedDuringSync = nil
+        let entryIndex = completedSetInfo.entryIndex
+        let setIndex = completedSetInfo.setIndex
+        Logger.workout.info(" setsCompletedDuringSync: set completed at entry \(entryIndex), set \(setIndex)")
+        Task {
+            if let next = await onGetNextEntryAndSetIndex(entryIndex, setIndex) {
+                Logger.workout.info(" setsCompletedDuringSync: will navigate to entry \(next.entryIndex), set \(next.setIndex)")
+                selectedField = .none
+                withAnimation {
+                    currentExerciseIndex = next.entryIndex
+                    if next.entryIndex < currentSetIndices.count {
+                        currentSetIndices[next.entryIndex] = next.setIndex
                     }
-                    Logger.workout.info(" setsCompletedDuringSync: after update - currentExerciseIndex=\(currentExerciseIndex), setIndices=\(currentSetIndices)")
-                } else {
-                    Logger.workout.info(" setsCompletedDuringSync: getNextEntryAndSetIndex returned nil (all sets complete?)")
-                    onAllSetsCompleted()
                 }
+                Logger.workout.info(" setsCompletedDuringSync: after update - currentExerciseIndex=\(currentExerciseIndex), setIndices=\(currentSetIndices)")
+            } else {
+                Logger.workout.info(" setsCompletedDuringSync: getNextEntryAndSetIndex returned nil (all sets complete?)")
+                onAllSetsCompleted()
             }
         }
     }
@@ -352,6 +531,51 @@ struct ExerciseScreen: View {
         )
     }
 
+    // A timed AMRAP set still needs its reps/weight after recording (for both "Stop & record" and "Log & keep").
+    // getSetTimerModal yields to the amrap modal, so by now the set-timer sheet is dismissing; let it finish
+    // before presenting amrap so watchOS doesn't drop the second sheet (see "close modal before navigating").
+    @MainActor
+    private func presentAmrapAfterSetTimer() async -> Bool {
+        guard let amrap = await onGetAmrapModal() else { return false }
+        try? await Task.sleep(nanoseconds: 350_000_000)
+        amrapModal = amrap
+        return true
+    }
+
+    // Polls the set timer (auto-advance), then presents the AMRAP prompt if an `auto` set just auto-completed
+    // into one: a timed AMRAP set reaching its target opens the amrap modal and keeps the clock behind it (no
+    // rest yet), so the set-timer sheet yields without the manual record path that would otherwise present it.
+    // Mirrors the in-app behavior. The non-AMRAP close-into-rest cursor advance is handled in onChange.
+    @MainActor
+    private func runCheckSetTimer() async {
+        let hadSetTimer = workoutManager.setTimerModal != nil
+        await onCheckSetTimer()
+        if hadSetTimer, workoutManager.setTimerModal == nil {
+            // Auto-advance only (emom/tabata) — manual Stop/Log goes through onRecord, not this poll — so the
+            // user gets an audible cue that the timed set ended while not looking at the watch.
+            workoutManager.playSetTimerEndSound()
+            if amrapModal == nil {
+                _ = await presentAmrapAfterSetTimer()
+            }
+        }
+    }
+
+    // Move the local set cursor to the next set after a set timer closed into rest (mirrors the AMRAP submit
+    // navigation). The just-finished set's indices are passed in since the modal is already cleared.
+    @MainActor
+    private func advanceCursorAfterSetTimer(entryIndex: Int, setIndex: Int) async {
+        updateRestTimerElapsed()
+        selectedField = .none
+        if let next = await onGetNextEntryAndSetIndex(entryIndex, setIndex) {
+            currentExerciseIndex = next.entryIndex
+            if next.entryIndex < currentSetIndices.count {
+                currentSetIndices[next.entryIndex] = next.setIndex
+            }
+        } else {
+            onAllSetsCompleted()
+        }
+    }
+
     // MARK: - Timer
 
     private func startTimer() {
@@ -366,6 +590,12 @@ struct ExerciseScreen: View {
             }
             self.currentTime = Date()
             self.updateRestTimerElapsed()
+            // While resting, poll so an `auto` rest (Tabata) advances to the next timed set on time. The
+            // set-timer screen drives its own poll for the work-timer/EMOM case; the cheap JS predicate
+            // makes this a no-op until a threshold is actually crossed.
+            if self.localRestTimer != nil {
+                Task { await self.runCheckSetTimer() }
+            }
         }
     }
 
@@ -425,13 +655,15 @@ struct ExercisePageView: View {
     let elapsedTime: TimeInterval
     @Binding var selectedField: SelectedField
     let isCompletingSet: Bool
-    let onComplete: (Int, Int, Double) async -> Void  // setIndex, reps, weight
+    let pendingEdits: PendingSetEdits
+    let onComplete: (Int, WatchSetLogValues) async -> Void  // setIndex, uncommitted crown edits
     let onGetNextEntryAndSetIndex: (Int) async -> WatchNextEntryAndSetIndex?  // setIndex -> next entry/set
     let onNavigateToExercise: (Int, Int) -> Void  // exerciseIndex, setIndex
     let onGetValidWeights: (Double, String?) async -> WatchValidWeights?
     let onUpdateReps: (Int, Int) async -> Void  // setIndex, reps
     let onUpdateRepsLeft: (Int, Int) async -> Void  // setIndex, repsLeft
     let onUpdateWeight: (Int, Double) async -> Void  // setIndex, weight
+    let onUpdateCompletedSetTimer: (Int, Int, Int?) async -> Void  // setIndex, seconds (<0 clears), secondsLeft
     let onAddSet: () async -> Void
     let onDeleteSet: (Int) async -> Void  // setIndex
     let onBack: () -> Void
@@ -474,7 +706,9 @@ struct ExercisePageView: View {
                     ForEach(exercise.sets.indices, id: \.self) { setIndex in
                         SetContentView(
                             workoutSet: exercise.sets[setIndex],
+                            exerciseIndex: exerciseIndex,
                             setIndex: setIndex,
+                            pendingEdits: pendingEdits,
                             inputReps: bindingForReps(setIndex),
                             inputRepsLeft: bindingForRepsLeft(setIndex),
                             inputWeight: bindingForWeight(setIndex),
@@ -486,7 +720,8 @@ struct ExercisePageView: View {
                             onGetValidWeights: onGetValidWeights,
                             onUpdateReps: onUpdateReps,
                             onUpdateRepsLeft: onUpdateRepsLeft,
-                            onUpdateWeight: onUpdateWeight
+                            onUpdateWeight: onUpdateWeight,
+                            onUpdateCompletedSetTimer: onUpdateCompletedSetTimer
                         )
                         .tag(setIndex)
                         .id("\(exercise.name)-\(setIndex)-\(exercise.sets[setIndex].isUnilateral)")
@@ -509,6 +744,7 @@ struct ExercisePageView: View {
                     isCompletingSet: isCompletingSet,
                     isAddSetTab: currentSetIndex == addSetTabIndex,
                     isAddingSet: isAddingSet,
+                    isSetTimer: currentSetIndex < exercise.sets.count && exercise.sets[currentSetIndex].setTimer != nil,
                     onPrevious: { navigatePrevious() },
                     onComplete: { completeCurrentSet() },
                     onNext: { navigateNext() },
@@ -547,9 +783,11 @@ struct ExercisePageView: View {
               currentSetIndex < inputValues.count else { return }
         let input = inputValues[currentSetIndex]
         let wasCompleted = exercise.sets[currentSetIndex].isCompleted == true
+        // Carry any value whose debounced write hasn't landed yet, so completion doesn't race it.
+        let values = pendingEdits.takePending(exerciseIndex: exerciseIndex, setIndex: currentSetIndex, from: input)
 
         Task {
-            await onComplete(currentSetIndex, input.reps, input.weight)
+            await onComplete(currentSetIndex, values)
 
             let isNowCompleted = WorkoutManager.shared.activeWorkout?.exercises[exerciseIndex].sets[currentSetIndex].isCompleted == true
             if !wasCompleted && isNowCompleted {
@@ -877,7 +1115,9 @@ struct ScrollingSetIndicator: View {
 
 struct SetContentView: View {
     let workoutSet: WatchSet
+    let exerciseIndex: Int
     let setIndex: Int
+    let pendingEdits: PendingSetEdits
     @Binding var inputReps: Int
     @Binding var inputRepsLeft: Int
     @Binding var inputWeight: Double
@@ -890,7 +1130,9 @@ struct SetContentView: View {
     let onUpdateReps: (Int, Int) async -> Void  // setIndex, reps
     let onUpdateRepsLeft: (Int, Int) async -> Void  // setIndex, repsLeft
     let onUpdateWeight: (Int, Double) async -> Void  // setIndex, weight
+    let onUpdateCompletedSetTimer: (Int, Int, Int?) async -> Void  // setIndex, seconds (<0 clears), secondsLeft
 
+    @State private var showTimeEdit: Bool = false
     @State private var crownRepsValue: Double = 0
     @State private var crownRepsLeftValue: Double = 0
     @State private var crownWeightIndex: Double = 0
@@ -959,7 +1201,9 @@ struct SetContentView: View {
             inputWeight: $inputWeight,
             validWeights: validWeights,
             weightIndex: $weightIndex,
+            exerciseIndex: exerciseIndex,
             setIndex: setIndex,
+            pendingEdits: pendingEdits,
             onUpdateReps: onUpdateReps,
             onUpdateRepsLeft: onUpdateRepsLeft,
             onUpdateWeight: onUpdateWeight
@@ -969,6 +1213,15 @@ struct SetContentView: View {
         }
         .onChange(of: weightIndex) { _, newIndex in
             checkAndExtendWeights(currentIndex: newIndex)
+        }
+        .sheet(isPresented: $showTimeEdit) {
+            SetTimerEditScreen(
+                initialSeconds: workoutSet.completedSetTimer ?? workoutSet.setTimer ?? 0,
+                initialLeftSeconds: workoutSet.completedSetTimerLeft ?? workoutSet.setTimer ?? 0,
+                isUnilateral: workoutSet.isUnilateral,
+                onSave: { seconds, secondsLeft in await onUpdateCompletedSetTimer(setIndex, seconds, secondsLeft) },
+                onClear: { await onUpdateCompletedSetTimer(setIndex, -1, nil) }
+            )
         }
     }
 
@@ -1099,16 +1352,26 @@ struct SetContentView: View {
             ColoredTargetInfoView(setInfo: workoutSet, isWarmup: workoutSet.isWarmup, useOriginalWeight: true)
                 .font(.system(size: 11))
 
-            HStack(spacing: 0) {
+            HStack(alignment: .firstTextBaseline, spacing: 0) {
                 Text("Plates: ")
                     .foregroundColor(.secondary)
                 if let plates = workoutSet.plates, !plates.isEmpty {
                     Text(plates)
                         .foregroundColor(LiftosaurColor.textPrimary)
                         .fontWeight(.bold)
+                        .lineLimit(2)
                 } else {
                     Text("None")
                         .foregroundColor(LiftosaurColor.textPrimary)
+                        .fontWeight(.bold)
+                }
+                // The recorded set-timer duration rides at the trailing edge of the plates line instead of its
+                // own row, so it doesn't squish the reps/weight fields on compact watches. Tap anywhere in this
+                // area to edit it.
+                if workoutSet.completedSetTimer != nil || workoutSet.completedSetTimerLeft != nil {
+                    Spacer(minLength: 6)
+                    Text(recordedDurationText(workoutSet))
+                        .foregroundColor(LiftosaurColor.purple400)
                         .fontWeight(.bold)
                 }
             }
@@ -1118,6 +1381,23 @@ struct SetContentView: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 2)
+        .contentShape(Rectangle())
+        .onTapGesture {
+            if workoutSet.completedSetTimer != nil || workoutSet.completedSetTimerLeft != nil {
+                showTimeEdit = true
+            }
+        }
+    }
+
+    private func formatMMSS(_ seconds: Int) -> String {
+        String(format: "%d:%02d", seconds / 60, seconds % 60)
+    }
+
+    private func recordedDurationText(_ set: WatchSet) -> String {
+        let right = set.completedSetTimer.map { formatMMSS($0) } ?? "-"
+        guard set.isUnilateral else { return right }
+        let left = set.completedSetTimerLeft.map { formatMMSS($0) } ?? "-"
+        return "\(left)/\(right)"
     }
 
     private func loadValidWeights() {
@@ -1173,14 +1453,12 @@ struct FieldCrownModifier: ViewModifier {
     @Binding var inputWeight: Double
     let validWeights: [Double]
     @Binding var weightIndex: Int
+    let exerciseIndex: Int
     let setIndex: Int
+    let pendingEdits: PendingSetEdits
     let onUpdateReps: (Int, Int) async -> Void
     let onUpdateRepsLeft: (Int, Int) async -> Void
     let onUpdateWeight: (Int, Double) async -> Void
-
-    @State private var repsDebounceTask: Task<Void, Never>?
-    @State private var repsLeftDebounceTask: Task<Void, Never>?
-    @State private var weightDebounceTask: Task<Void, Never>?
 
     func body(content: Content) -> some View {
         content
@@ -1202,10 +1480,7 @@ struct FieldCrownModifier: ViewModifier {
                                 let newReps = max(0, min(999, Int(newValue.rounded() / kCrownScale)))
                                 if newReps != inputReps {
                                     inputReps = newReps
-                                    repsDebounceTask?.cancel()
-                                    repsDebounceTask = Task {
-                                        try? await Task.sleep(nanoseconds: kDebounceNs)
-                                        guard !Task.isCancelled else { return }
+                                    pendingEdits.schedule(exerciseIndex: exerciseIndex, setIndex: setIndex, field: .reps) {
                                         await onUpdateReps(setIndex, newReps)
                                     }
                                 }
@@ -1226,10 +1501,7 @@ struct FieldCrownModifier: ViewModifier {
                                 let newRepsLeft = max(0, min(999, Int(newValue.rounded() / kCrownScale)))
                                 if newRepsLeft != inputRepsLeft {
                                     inputRepsLeft = newRepsLeft
-                                    repsLeftDebounceTask?.cancel()
-                                    repsLeftDebounceTask = Task {
-                                        try? await Task.sleep(nanoseconds: kDebounceNs)
-                                        guard !Task.isCancelled else { return }
+                                    pendingEdits.schedule(exerciseIndex: exerciseIndex, setIndex: setIndex, field: .repsLeft) {
                                         await onUpdateRepsLeft(setIndex, newRepsLeft)
                                     }
                                 }
@@ -1252,10 +1524,7 @@ struct FieldCrownModifier: ViewModifier {
                                     weightIndex = newIndex
                                     let newWeight = validWeights[newIndex]
                                     inputWeight = newWeight
-                                    weightDebounceTask?.cancel()
-                                    weightDebounceTask = Task {
-                                        try? await Task.sleep(nanoseconds: kDebounceNs)
-                                        guard !Task.isCancelled else { return }
+                                    pendingEdits.schedule(exerciseIndex: exerciseIndex, setIndex: setIndex, field: .weight) {
                                         await onUpdateWeight(setIndex, newWeight)
                                     }
                                 }
@@ -1307,6 +1576,7 @@ struct SetNavigationButtons: View {
     let isCompletingSet: Bool
     var isAddSetTab: Bool = false
     var isAddingSet: Bool = false
+    var isSetTimer: Bool = false
     let onPrevious: () -> Void
     let onComplete: () -> Void
     let onNext: () -> Void
@@ -1361,7 +1631,9 @@ struct SetNavigationButtons: View {
                             .frame(maxWidth: .infinity)
                             .frame(height: buttonHeight)
                     } else {
-                        Image(systemName: "checkmark")
+                        // A timed set's first tap starts its clock rather than completing it, so show a play
+                        // icon instead of the checkmark (mirrors the Live Activity "Start" label).
+                        Image(systemName: isSetTimer ? "play.fill" : "checkmark")
                             .font(.system(size: 18, weight: .bold))
                             .foregroundColor(LiftosaurColor.buttonPrimaryLabel)
                             .frame(maxWidth: .infinity)
@@ -1447,7 +1719,7 @@ struct AddSetTabView: View {
         startTime: Date().addingTimeInterval(-46 * 60 - 56),
         heartRate: 65.0,
         isCompletingSet: false,
-        onComplete: { _, _, _, _ in },
+        onComplete: { _, _, _ in },
         onGetNextEntryAndSetIndex: { _, _ in nil },
         onGetValidWeights: { _, currentWeight, _ in
             let weights = stride(from: max(0, currentWeight - 50), through: currentWeight + 50, by: 5).map { $0 }
@@ -1457,11 +1729,15 @@ struct AddSetTabView: View {
         onUpdateReps: { _, _, _ in },
         onUpdateRepsLeft: { _, _, _ in },
         onUpdateWeight: { _, _, _ in },
+        onUpdateCompletedSetTimer: { _, _, _, _ in },
         onGetAmrapModal: { nil },
         onCompleteSetWithAmrap: { _, _, _, _, _ in },
         restTimer: WatchRestTimer(timerSince: Date().timeIntervalSince1970 * 1000 - 90000, timer: 180),
         onAdjustRestTimer: { _ in },
         onStopRestTimer: {},
+        onRecordSetTimer: { _, _, _, _ in },
+        onCloseSetTimer: {},
+        onCheckSetTimer: {},
         onAddSet: { _ in },
         onDeleteSet: { _, _ in },
         onBack: {},

@@ -16,7 +16,6 @@
     <link rel="preload" href="/images/front-muscles.svg" as="image" />
     <link rel="preload" href="/images/back-muscles.svg" as="image" />
     <link rel="preload" href="/images/svgs/muscles-combined.svg" as="image" />
-    <link rel="preload" href="/images/svgs/musclegroups-combined.svg" as="image" />
     <link rel="shortcut icon" type="image/x-icon" href="/icons/favicon.ico" />
     <link rel="apple-touch-icon" href="/icons/icon512.png" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -62,10 +61,21 @@
       function gtag() {
         dataLayer.push(arguments);
       }
+      gtag("consent", "default", {
+        ad_storage: "denied",
+        ad_user_data: "denied",
+        ad_personalization: "denied",
+        analytics_storage: "denied",
+        wait_for_update: 500,
+      });
+      // Respect the saved privacy choice but never show a banner here - /app is rendered inside older
+      // native WebView clients and a banner overlay could break them.
+      window.lftConsentConfig = { showBanner: false, gtagOnly: true };
       gtag("js", new Date());
 
       gtag("config", "G-98XGEN6RQK", { anonymize_ip: true });
     </script>
+    <script defer src="/consent.js?version=xxxxxxxx"></script>
   </head>
   <body class="bg-background-default text-text-primary">
     <div id="app"></div>

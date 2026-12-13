@@ -7,6 +7,7 @@ import { Reps_group } from "../../models/set";
 import { Exercise_get } from "../../models/exercise";
 import { StringUtils_pluralize } from "../../utils/string";
 import { GraphExercise } from "../../components/graphExercise";
+import { LiftographSeriesEval_create, LiftographSeriesEval_emptyStats } from "../../liftograph/liftographSeriesEval";
 import {
   History_findAllPersonalRecords,
   History_getMaxWeightSetFromEntry,
@@ -114,7 +115,7 @@ function Entry(props: IEntryProps): JSX.Element {
   const prSet = History_findPersonalRecord(props.recordId, props.entry, props.history);
   const setGroups = Reps_group(props.entry.sets);
 
-  const totalWeight = History_totalEntryWeight(props.entry, props.settings.units);
+  const totalWeight = History_totalEntryWeight(props.entry, props.settings);
   const totalReps = History_totalEntryReps(props.entry);
 
   return (
@@ -152,12 +153,13 @@ function Entry(props: IEntryProps): JSX.Element {
         </div>
         <div className="record-graph">
           <GraphExercise
-            isWithOneRm={true}
-            isWithProgramLines={true}
-            isSameXAxis={false}
-            minX={0}
-            maxX={0}
-            history={props.history}
+            id="record-progress-graph"
+            evaluation={LiftographSeriesEval_create({
+              history: props.history,
+              stats: LiftographSeriesEval_emptyStats(),
+              settings: props.settings,
+              today: Date.now(),
+            })}
             exercise={props.entry.exercise}
             settings={props.settings}
           />

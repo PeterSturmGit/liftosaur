@@ -20,6 +20,8 @@ expression {
   NumberExpression |
   WeightExpression |
   Percentage |
+  String |
+  UnclosedString |
   ParenthesisExpression |
   BlockExpression |
   Ternary |
@@ -95,6 +97,9 @@ UnaryExpression {
   Cmp { ( ">" "="? | "==" | "!=" | "<" "="? ) }
   AndOr { ( "&&" | "||" ) }
   Not { "!" }
+  String { '"' ![\\"\\\\\\n\\r~]* '"' }
+  UnclosedString { '"' ![\\"\\\\\\n\\r~]* }
+  @precedence { String, UnclosedString }
 }
 `;
 

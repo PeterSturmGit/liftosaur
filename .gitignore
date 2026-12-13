@@ -1,3 +1,4 @@
+/.grasp
 /.vscode
 /dist
 /dist-rn
@@ -8,6 +9,8 @@
 /out
 /docs/*
 !/docs/content/
+!/docs/features/
+!/docs/compare/
 /cypress/videos
 /cypress/screenshots
 /backup
@@ -20,8 +23,6 @@ localdomain.js
 /liftosaur-cdk/*.d.ts
 /dist-lambda
 /dist-plannerhighlighter
-/assets/editorWebview
-/src/pages/planner/webviewEditor/editorHtml.generated.ts
 /lambda/node_modules
 /template.yaml
 /playwright-report
@@ -39,6 +40,7 @@ ios/*.xcworkspace/xcuserdata/
 ios/Liftosaur.xcodeproj/xcuserdata/
 ios/Liftosaur.xcodeproj/project.xcworkspace/xcuserdata/
 ios/Packages/*/.build/
+ios/Packages/*/build/
 ios/Packages/*/.swiftpm/
 ios/Packages/*/Package.resolved
 
@@ -56,6 +58,7 @@ android/app/*.keystore
 
 # Claude Code local settings (personal overrides)
 .claude/settings.local.json
+CLAUDE.local.md
 
 # Claude Code temp files
 .tmp/
@@ -67,3 +70,36 @@ logs/
 
 # Dev-only perf instrumentation data (streamed from RN app to devserver)
 /perfdata/*.jsonl
+
+# Data extracts from lambda/scripts land in the repo root by default (all_users.json,
+# <userid>_storage.json, logs-*.txt, scan_*.json ...) and this repo is public, so root-level
+# data files are denied by default and config files are allowed back in individually.
+# A new root .json/.txt that should be committed needs its own "!" line below.
+/*.json
+/*.txt
+/*.ndjson
+/*.jsonl
+!/app.json
+!/assetlinks.json
+!/babel.config.web.json
+!/cdk.json
+!/grasp.json
+!/logic.txt
+!/package-lock.json
+!/package.json
+!/robots_prod.txt
+!/robots_stage.txt
+!/tailwind.colors.json
+!/tailwind.semantic.generated.json
+!/tailwind.semantic.json
+!/tsconfig.build.json
+!/tsconfig.json
+!/tsconfig.lambda.json
+!/llms.txt
+
+# Dynamo scan caches and price-point dumps
+/lambda/scripts/.cache
+/pricepoints
+
+.archdoc-snapshots/
+.revmux

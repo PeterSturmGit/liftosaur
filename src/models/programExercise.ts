@@ -1,10 +1,6 @@
 import { IProgramState, IProgramExerciseWarmupSet, ISettings, IProgramSet, IPercentage } from "../types";
 import { IEvaluatedProgram, Program_getProgramDayExercises } from "./program";
-import {
-  ProgramSet_approxTimeMs,
-  ProgramSet_isEligibleForInferredWeight,
-  ProgramSet_getEvaluatedWeight,
-} from "./programSet";
+import { ProgramSet_isEligibleForInferredWeight, ProgramSet_getEvaluatedWeight } from "./programSet";
 import { IWeight } from "../types";
 import { ObjectUtils_keys, ObjectUtils_values, ObjectUtils_clone } from "../utils/object";
 import { Weight_print, Weight_printOrNumber, Weight_isPct, Weight_build, Weight_applyOp, Weight_is } from "./weight";
@@ -21,10 +17,10 @@ import {
 import {
   PlannerProgramExercise_getStateMetadata,
   PlannerProgramExercise_sets,
-  PlannerProgramExercise_currentEvaluatedSetVariation,
   PlannerProgramExercise_getProgressScript,
   PlannerProgramExercise_getUpdateScript,
   PlannerProgramExercise_currentEvaluatedSetVariationIndex,
+  PlannerProgramExercise_currentExerciseVariationIndex,
   PlannerProgramExercise_currentDescriptionIndex,
 } from "../pages/planner/models/plannerProgramExercise";
 import { PP_iterate2 } from "./pp";
@@ -79,15 +75,6 @@ export function ProgramExercise_groupWarmupsSets(
     lastKey = key;
   }
   return groups;
-}
-
-export function ProgramExercise_approxTimeMs(programExercise: IPlannerProgramExercise, settings: ISettings): number {
-  return (
-    PlannerProgramExercise_currentEvaluatedSetVariation(programExercise)?.sets.reduce(
-      (memo, set) => memo + ProgramSet_approxTimeMs(set, settings),
-      0
-    ) || 0
-  );
 }
 
 export function ProgramExercise_doesUse1RM(programExercise: IPlannerProgramExercise): boolean {
@@ -202,6 +189,8 @@ export function ProgramExercise_applyVariables(
                   operation(exercise, sets[setIndex], settings, "minrep", value.value, value.op);
                 } else if (key === "timers") {
                   operation(exercise, sets[setIndex], settings, "timer", value.value, value.op);
+                } else if (key === "setTime") {
+                  operation(exercise, sets[setIndex], settings, "setTimer", value.value, value.op);
                 } else if (key === "weights") {
                   operation(exercise, sets[setIndex], settings, "weight", value.value, value.op);
                 } else if (key === "amraps") {
@@ -233,6 +222,31 @@ export function ProgramExercise_applyVariables(
               const sv = exercise.evaluatedSetVariations[indexValue];
               if (sv != null) {
                 sv.isCurrent = true;
+              }
+            } else if (key === "exerciseVariationIndex" && typeof update.value.value === "number") {
+              const variations = exercise.exerciseVariations ?? [];
+              if (variations.length > 0) {
+                let indexValue: number;
+                if (update.value.op === "=") {
+                  indexValue = update.value.value - 1;
+                } else {
+                  const currentExerciseVariationIndex = PlannerProgramExercise_currentExerciseVariationIndex(exercise);
+                  indexValue = Weight_applyOp(
+                    undefined,
+                    currentExerciseVariationIndex,
+                    update.value.value,
+                    update.value.op
+                  ) as number;
+                }
+                indexValue = ((indexValue % variations.length) + variations.length) % variations.length;
+                variations.forEach((v) => (v.isCurrent = false));
+                const nextVariation = variations[indexValue];
+                if (nextVariation != null) {
+                  nextVariation.isCurrent = true;
+                  if (nextVariation.exerciseType != null) {
+                    exercise.exerciseType = nextVariation.exerciseType;
+                  }
+                }
               }
             } else if (key === "descriptionIndex" && typeof update.value.value === "number") {
               let indexValue: number;
@@ -266,7 +280,7 @@ function operation(
   programExercise: IPlannerProgramExerciseWithType,
   set: IPlannerProgramExerciseEvaluatedSet,
   settings: ISettings,
-  key: "maxrep" | "minrep" | "weight" | "rpe" | "timer" | "logRpe" | "isAmrap" | "askWeight",
+  key: "maxrep" | "minrep" | "weight" | "rpe" | "timer" | "setTimer" | "logRpe" | "isAmrap" | "askWeight",
   value: IWeight | IPercentage | number,
   op: IAssignmentOp
 ): void {
@@ -275,7 +289,7 @@ function operation(
       set[key] = value;
     } else if (
       typeof value === "number" &&
-      (key === "maxrep" || key === "minrep" || key === "timer" || key === "rpe")
+      (key === "maxrep" || key === "minrep" || key === "timer" || key === "setTimer" || key === "rpe")
     ) {
       set[key] = value;
     } else if (typeof value === "number" && (key === "askWeight" || key === "isAmrap" || key === "logRpe")) {
@@ -293,7 +307,7 @@ function operation(
       set[key] = newValue;
     } else if (
       typeof newValue === "number" &&
-      (key === "maxrep" || key === "minrep" || key === "timer" || key === "rpe")
+      (key === "maxrep" || key === "minrep" || key === "timer" || key === "setTimer" || key === "rpe")
     ) {
       set[key] = newValue;
     } else if (typeof newValue === "number" && (key === "askWeight" || key === "isAmrap" || key === "logRpe")) {

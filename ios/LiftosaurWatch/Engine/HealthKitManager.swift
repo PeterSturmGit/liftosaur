@@ -9,7 +9,12 @@ import Combine
 import OSLog
 
 extension Logger {
-    static let healthKit = Logger(subsystem: "com.liftosaur.watch", category: "HealthKit")
+    static let healthKit = DualLogger(subsystem: "com.liftosaur.watch", category: "HealthKit", isSyncCategory: true)
+}
+
+struct HKFinishResult {
+    let saved: Bool
+    let reason: String?
 }
 
 @MainActor
@@ -23,29 +28,60 @@ class HealthKitManager: NSObject, ObservableObject {
     private var session: HKWorkoutSession?
     private var builder: HKLiveWorkoutBuilder?
 
-    private var hasAttemptedRecovery = false
+    // Set only when HealthKit DEFINITIVELY reports no recoverable session (not on timeout/error),
+    // so cleanup paths can retry recovery until they get a real answer. Reset when we start a
+    // session (a session now exists, so the "no session" answer is stale).
+    private var recoveryConfirmedNoSession = false
+
+    // True when the current session came from recoverActiveWorkoutSession (started in a previous
+    // launch). Lets the load/wake reconcile end a cross-launch orphan WITHOUT depending on
+    // reading the session's metadata back after recovery.
+    private var sessionWasRecovered = false
+
+    private var sessionStartedAt: Date?
+
+    private weak var mirroringRequestedFor: HKWorkoutSession?
+
+    private static let bindingKey = "healthSessionBinding"
+
+    private(set) var binding: WatchHealthBinding? {
+        didSet {
+            guard binding != oldValue else { return }
+            if let binding = binding, let data = try? JSONEncoder().encode(binding) {
+                UserDefaults.standard.set(data, forKey: Self.bindingKey)
+            } else {
+                UserDefaults.standard.removeObject(forKey: Self.bindingKey)
+            }
+        }
+    }
+
+    var hasSession: Bool { session != nil }
 
     override init() {
+        binding = UserDefaults.standard.data(forKey: Self.bindingKey)
+            .flatMap { try? JSONDecoder().decode(WatchHealthBinding.self, from: $0) }
         super.init()
     }
 
     /// Attempt to recover an existing workout session that was running when the app was terminated.
     /// Returns true if a session was recovered, false otherwise.
     func recoverActiveSession() async -> Bool {
-        guard !hasAttemptedRecovery else {
-            Logger.healthKit.info("Session recovery already attempted")
-            return isSessionActive
+        // Already hold a session — nothing to recover.
+        if session != nil {
+            Logger.healthKit.info("Session already exists, no recovery needed")
+            return true
         }
-        hasAttemptedRecovery = true
+        // Only short-circuit on a DEFINITIVE prior answer ("HealthKit confirmed no session"). A
+        // timeout/error is NOT cached, so later cleanup calls (.sync/.finish/.discard) can retry
+        // and still find a cross-launch orphan — otherwise one bad first attempt would blind every
+        // later teardown and leave the endless session this is meant to fix.
+        if recoveryConfirmedNoSession {
+            return false
+        }
 
         guard isHealthKitAvailable else {
             Logger.healthKit.warning("Cannot recover session: HealthKit not available")
             return false
-        }
-
-        if session != nil {
-            Logger.healthKit.info("Session already exists, no recovery needed")
-            return true
         }
 
         // Use timeout to prevent hanging if HealthKit callback never fires (known simulator issue)
@@ -53,13 +89,13 @@ class HealthKitManager: NSObject, ObservableObject {
             var hasResumed = false
             let lock = NSLock()
 
-            // Timeout after 3 seconds - if HealthKit doesn't respond, assume no session
+            // Timeout after 3 seconds - if HealthKit doesn't respond, retry on the next call.
             DispatchQueue.global().asyncAfter(deadline: .now() + 3) {
                 lock.lock()
                 if !hasResumed {
                     hasResumed = true
                     lock.unlock()
-                    Logger.healthKit.warning("Session recovery timed out, assuming no session")
+                    Logger.healthKit.warning("Session recovery timed out, will retry next call")
                     continuation.resume(returning: false)
                 } else {
                     lock.unlock()
@@ -82,19 +118,24 @@ class HealthKitManager: NSObject, ObservableObject {
 
                 Task { @MainActor in
                     if let error = error {
+                        // Error — don't cache, retry next call.
                         Logger.healthKit.error("Failed to recover workout session: \(error.localizedDescription)")
                         continuation.resume(returning: false)
                         return
                     }
 
                     guard let recoveredSession = recoveredSession else {
+                        // Definitive: HealthKit has no recoverable session. Cache it — within a
+                        // launch the only sessions after this are ones we create (and hold a ref to).
                         Logger.healthKit.info("No active workout session to recover")
+                        self.recoveryConfirmedNoSession = true
                         continuation.resume(returning: false)
                         return
                     }
 
                     self.session = recoveredSession
                     self.builder = recoveredSession.associatedWorkoutBuilder()
+                    self.sessionWasRecovered = true
                     recoveredSession.delegate = self
                     self.builder?.delegate = self
 
@@ -117,6 +158,30 @@ class HealthKitManager: NSObject, ObservableObject {
 
     var isHealthKitAvailable: Bool {
         HKHealthStore.isHealthDataAvailable()
+    }
+
+    private let duplicatePhoneStartWindow: TimeInterval = 45
+
+    func applyInsideHealthLock(_ decision: WatchHealthDecision) async -> HKFinishResult? {
+        switch decision.type {
+        case .none:
+            return nil
+        case .start:
+            Logger.sync.info(">>> reconcile: no session, active workout -> starting")
+            await startWorkoutSession()
+            if session != nil {
+                binding = decision.binding
+            }
+            return nil
+        case .keep:
+            binding = decision.binding
+            startMirroring()
+            return nil
+        case .end:
+            Logger.sync.info(">>> reconcile: ending session, reason=\(decision.reason ?? "none"), save=\(decision.save ?? false)")
+            let endTime = decision.endTime.map { Date(timeIntervalSince1970: $0 / 1000) }
+            return await endWorkoutSession(save: decision.save ?? false, endTime: endTime)
+        }
     }
 
     private var writableTypes: Set<HKSampleType> {
@@ -239,6 +304,9 @@ class HealthKitManager: NSObject, ObservableObject {
             session?.startActivity(with: startDate)
             try await builder?.beginCollection(at: startDate)
 
+            sessionWasRecovered = false
+            recoveryConfirmedNoSession = false
+            sessionStartedAt = Date()
             isSessionActive = true
             Logger.healthKit.info("Workout session started")
         } catch {
@@ -254,6 +322,13 @@ class HealthKitManager: NSObject, ObservableObject {
         Logger.sync.info(">>> startWorkoutSessionFromPhone ENTERED, session=\(self.session != nil), isSessionActive=\(self.isSessionActive)")
         guard isHealthKitAvailable else {
             Logger.healthKit.warning("Cannot start workout session from phone: HealthKit not available")
+            return
+        }
+
+        if session != nil, !sessionWasRecovered, let startedAt = sessionStartedAt,
+           Date().timeIntervalSince(startedAt) < duplicatePhoneStartWindow {
+            Logger.healthKit.info("Keeping the session this launch started \(Int(Date().timeIntervalSince(startedAt)))s ago for the phone-initiated workout")
+            startMirroring()
             return
         }
 
@@ -281,6 +356,10 @@ class HealthKitManager: NSObject, ObservableObject {
             session?.startActivity(with: startDate)
             try await builder?.beginCollection(at: startDate)
 
+            sessionWasRecovered = false
+            recoveryConfirmedNoSession = false
+            sessionStartedAt = Date()
+            binding = nil
             isSessionActive = true
             Logger.healthKit.info("Workout session started from iPhone request")
         } catch {
@@ -290,51 +369,116 @@ class HealthKitManager: NSObject, ObservableObject {
         }
     }
 
-    func endWorkoutSession(save: Bool) async {
+    @discardableResult
+    func endWorkoutSession(save: Bool, endTime: Date? = nil) async -> HKFinishResult {
         Logger.sync.info(">>> endWorkoutSession called, save: \(save), session=\(self.session != nil), builder=\(self.builder != nil), isSessionActive=\(self.isSessionActive)")
-        guard let session = session, let builder = builder else {
+        guard let session = session else {
             Logger.sync.info(">>> endWorkoutSession: no active session to end")
+            self.builder = nil
+            sessionWasRecovered = false
+            sessionStartedAt = nil
+            binding = nil
             heartRate = nil
             isSessionActive = false
-            return
+            return HKFinishResult(saved: false, reason: "no-session")
         }
+
+        // Capture the builder and binding BEFORE session.end(): its .ended delegate clears both.
+        let builder = self.builder
+        let syncId = binding?.id.map { "liftosaur-workout-\(Int64($0))" }
 
         Logger.sync.info(">>> endWorkoutSession: session.state=\(session.state.rawValue)")
-        // Check if session is in a valid state to end
-        guard session.state == .running || session.state == .paused else {
-            Logger.sync.info(">>> endWorkoutSession: session NOT running/paused (state=\(session.state.rawValue)), discarding builder")
-            builder.discardWorkout()
-            self.session = nil
-            self.builder = nil
-            heartRate = nil
-            isSessionActive = false
-            return
+        // Always end the session if it isn't already ended. A session caught mid-start
+        // (.prepared/.notStarted) must still be ended — otherwise we drop our reference while
+        // HealthKit keeps the workout running, which is exactly how energy leaks.
+        let wasRunning = session.state == .running || session.state == .paused
+        if session.state != .ended {
+            Logger.sync.info(">>> endWorkoutSession: calling session.end()")
+            session.end()
         }
 
-        let endDate = Date()
-        Logger.sync.info(">>> endWorkoutSession: calling session.end()")
-        session.end()
-
-        do {
-            Logger.sync.info(">>> endWorkoutSession: ending collection...")
-            try await builder.endCollection(at: endDate)
-
-            if save {
-                try await builder.finishWorkout()
-                Logger.sync.info(">>> endWorkoutSession: workout SAVED to HealthKit")
-            } else {
+        // Only finish (save) a session that was actually running; a mid-start session has no
+        // meaningful data, so discard it regardless of `save` to avoid writing an empty workout.
+        let shouldSave = save && wasRunning
+        var saved = false
+        var reason: String? = save && !wasRunning ? "not-running-discarded" : nil
+        if let builder = builder {
+            do {
+                Logger.sync.info(">>> endWorkoutSession: ending collection...")
+                try await endCollection(builder, at: endTime)
+                if shouldSave {
+                    if let syncId = syncId {
+                        do {
+                            try await builder.addMetadata([
+                                HKMetadataKeySyncIdentifier: NSString(string: syncId),
+                                HKMetadataKeySyncVersion: NSNumber(value: 2),
+                            ])
+                        } catch {
+                            Logger.sync.error(">>> endWorkoutSession: addMetadata failed: \(error.localizedDescription)")
+                        }
+                    }
+                    do {
+                        try await builder.finishWorkout()
+                        saved = true
+                        Logger.sync.info(">>> endWorkoutSession: workout SAVED to HealthKit")
+                    } catch {
+                        // finishWorkout can fail transiently right after end(); retry once before
+                        // giving up so the phone's estimated fallback stays a last resort.
+                        Logger.sync.error(">>> endWorkoutSession: finishWorkout failed, retrying: \(error.localizedDescription)")
+                        do {
+                            try await Task.sleep(nanoseconds: 1_000_000_000)
+                            try await builder.finishWorkout()
+                            saved = true
+                            Logger.sync.info(">>> endWorkoutSession: workout SAVED to HealthKit (retry)")
+                        } catch {
+                            reason = "finish-workout-failed:\(Self.errorCode(error))"
+                            Logger.sync.error(">>> endWorkoutSession: finishWorkout retry FAILED: \(error.localizedDescription)")
+                            builder.discardWorkout()
+                        }
+                    }
+                } else {
+                    builder.discardWorkout()
+                    Logger.sync.info(">>> endWorkoutSession: workout DISCARDED (save=\(save), wasRunning=\(wasRunning))")
+                }
+            } catch {
+                reason = shouldSave ? "end-collection-failed:\(Self.errorCode(error))" : reason
+                Logger.sync.error(">>> endWorkoutSession: endCollection FAILED: \(error.localizedDescription)")
                 builder.discardWorkout()
-                Logger.sync.info(">>> endWorkoutSession: workout DISCARDED")
             }
-        } catch {
-            Logger.sync.error(">>> endWorkoutSession: FAILED: \(error.localizedDescription)")
+        } else if shouldSave {
+            reason = "no-builder"
         }
 
         self.session = nil
         self.builder = nil
+        sessionWasRecovered = false
+        sessionStartedAt = nil
+        binding = nil
         heartRate = nil
         isSessionActive = false
-        Logger.sync.info(">>> endWorkoutSession: completed")
+        Logger.sync.info(">>> endWorkoutSession: completed, saved=\(saved), reason=\(reason ?? "none")")
+        return HKFinishResult(saved: saved, reason: reason)
+    }
+
+    private func endCollection(_ builder: HKLiveWorkoutBuilder, at endTime: Date?) async throws {
+        let now = Date()
+        guard let endTime = endTime, endTime < now else {
+            try await builder.endCollection(at: now)
+            return
+        }
+        do {
+            try await builder.endCollection(at: endTime)
+        } catch {
+            Logger.sync.error(">>> endWorkoutSession: endCollection at workout end failed, using now: \(error.localizedDescription)")
+            try await builder.endCollection(at: now)
+        }
+    }
+
+    // Reasons feed low-cardinality telemetry, so report errors as domain.code instead of
+    // free-form localized descriptions.
+    private static func errorCode(_ error: Error) -> String {
+        let nsError = error as NSError
+        return "\(nsError.domain).\(nsError.code)"
     }
 
     func pauseWorkoutSession() {
@@ -354,6 +498,35 @@ class HealthKitManager: NSObject, ObservableObject {
         session.resume()
         Logger.healthKit.info("Workout session resumed")
     }
+
+    private func startMirroring() {
+        guard let session = session, session !== mirroringRequestedFor,
+              session.state == .running || session.state == .paused else {
+            return
+        }
+        mirroringRequestedFor = session
+        Task {
+            do {
+                try await session.startMirroringToCompanionDevice()
+                Logger.healthKit.info("Workout session mirrored to iPhone")
+            } catch {
+                let nsError = error as NSError
+                Logger.healthKit.error("Failed to mirror workout session: \(nsError.domain).\(nsError.code) \(error.localizedDescription)")
+                if mirroringRequestedFor === session {
+                    mirroringRequestedFor = nil
+                }
+            }
+        }
+    }
+
+    fileprivate func sendHeartRateToPhone(_ bpm: Double, measuredAt: Date, from workoutBuilder: HKLiveWorkoutBuilder) {
+        guard let session = session, workoutBuilder === builder else { return }
+        let payload: [String: Double] = ["bpm": bpm, "measuredAt": measuredAt.timeIntervalSince1970 * 1000]
+        guard let data = try? JSONSerialization.data(withJSONObject: payload) else { return }
+        Task {
+            try? await session.sendToRemoteWorkoutSession(data: data)
+        }
+    }
 }
 
 extension HealthKitManager: HKWorkoutSessionDelegate {
@@ -364,10 +537,19 @@ extension HealthKitManager: HKWorkoutSessionDelegate {
         date: Date
     ) {
         Task { @MainActor in
+            // Delegate callbacks run outside the health lock, so an OLD session's late callback
+            // (e.g. .ended for a session we already replaced) must not mutate state for the new
+            // one. Ignore anything that isn't the current session.
+            guard workoutSession === self.session else {
+                Logger.healthKit.info("Ignoring state change for a stale session")
+                return
+            }
             switch toState {
             case .running:
                 isSessionActive = true
                 Logger.healthKit.info("Session state: running")
+                // Mirroring requested before .running can silently fail on watchOS/iOS 26 (DTS workaround, FB20723311).
+                startMirroring()
             case .paused:
                 Logger.healthKit.info("Session state: paused")
             case .ended:
@@ -375,6 +557,9 @@ extension HealthKitManager: HKWorkoutSessionDelegate {
                 heartRate = nil
                 self.session = nil
                 self.builder = nil
+                sessionWasRecovered = false
+                sessionStartedAt = nil
+                binding = nil
                 Logger.healthKit.info("Session state: ended")
             default:
                 break
@@ -388,6 +573,7 @@ extension HealthKitManager: HKWorkoutSessionDelegate {
     ) {
         Logger.healthKit.error("Workout session failed: \(error.localizedDescription)")
         Task { @MainActor in
+            guard workoutSession === self.session else { return }
             isSessionActive = false
             heartRate = nil
         }
@@ -410,9 +596,11 @@ extension HealthKitManager: HKLiveWorkoutBuilderDelegate {
 
             if let mostRecentQuantity = statistics?.mostRecentQuantity() {
                 let heartRateValue = mostRecentQuantity.doubleValue(for: heartRateUnit)
+                let measuredAt = statistics?.mostRecentQuantityDateInterval()?.end ?? Date()
 
                 Task { @MainActor in
                     self.heartRate = heartRateValue
+                    self.sendHeartRateToPhone(heartRateValue, measuredAt: measuredAt, from: workoutBuilder)
                 }
             } else {
                 Logger.healthKit.warning("No most recent heart rate quantity available")

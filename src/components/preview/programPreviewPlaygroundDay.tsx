@@ -22,6 +22,7 @@ interface IProgramPreviewPlaygroundDayProps {
   weekIndex: number;
   dayIndex: number;
   isPlayground: boolean;
+  isReadOnly?: boolean;
   settings: ISettings;
   progress: IHistoryRecord;
   onProgressChange: (weekIndex: number, dayIndex: number, newProgress: IHistoryRecord) => void;
@@ -34,6 +35,7 @@ export const ProgramPreviewPlaygroundDay = memo((props: IProgramPreviewPlaygroun
   const dispatch: IDispatch = useCallback(
     async (action) => {
       const newProgress = buildCardsReducer(
+        [],
         props.settings,
         props.stats,
         undefined
@@ -45,7 +47,7 @@ export const ProgramPreviewPlaygroundDay = memo((props: IProgramPreviewPlaygroun
   const handleFinish = useCallback(() => onFinish(weekIndex, dayIndex), [onFinish, weekIndex, dayIndex]);
 
   const programDay = Program_getProgramDay(props.program, props.day)!;
-  const index = props.progress.ui?.currentEntryIndex ?? 0;
+  const index = props.progress.currentEntryIndex ?? 0;
   const entry = props.progress.entries[index];
   const dayExercises = programDay ? Program_getProgramDayUsedExercises(programDay) : [];
   const programExercises = props.isPlayground
@@ -88,6 +90,7 @@ export const ProgramPreviewPlaygroundDay = memo((props: IProgramPreviewPlaygroun
             dayIndex={props.day}
             progress={props.progress}
             isPlayground={props.isPlayground}
+            isReadOnly={props.isReadOnly}
             programExercise={programExercise}
             program={props.program}
             index={props.isPlayground ? index : i}
@@ -126,15 +129,11 @@ function PreviewListOfExercises(props: IPreviewListOfExercisesProps): JSX.Elemen
   const dispatch = props.dispatch;
   const onSelect = useCallback(
     (entryIndex: number) => {
-      updateProgress(
-        dispatch,
-        [lb<IHistoryRecord>().pi("ui", {}).p("currentEntryIndex").record(entryIndex)],
-        "click-exercise-tab"
-      );
+      updateProgress(dispatch, [lb<IHistoryRecord>().p("currentEntryIndex").record(entryIndex)], "click-exercise-tab");
     },
     [dispatch]
   );
-  const currentIdx = props.progress.ui?.currentEntryIndex ?? 0;
+  const currentIdx = props.progress.currentEntryIndex ?? 0;
   const currentSuperset = props.progress.entries[currentIdx]?.superset;
   return (
     <Scroller>

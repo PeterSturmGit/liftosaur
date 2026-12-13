@@ -17,6 +17,8 @@ import { IEnv, IState } from "../../src/models/state";
 import { basicBeginnerProgram } from "../../src/programs/basicBeginnerProgram";
 import { IProgram, IHistoryRecord } from "../../src/types";
 import { AsyncQueue } from "../../src/utils/asyncQueue";
+import { HeartRateStore } from "../../src/utils/heartRateStore";
+import { LoginConflictPrompt } from "../../src/utils/loginConflictPrompt";
 import { UrlUtils_build } from "../../src/utils/url";
 import { IMockDI, buildMockDi } from "./mockDi";
 import { IMockFetchLog, MockFetch } from "./mockFetch";
@@ -26,6 +28,8 @@ import { lb } from "lens-shmens";
 import { Progress_getProgress } from "../../src/models/progress";
 import { MockIapAdapter } from "./mockIapAdapter";
 import { MockHealthAdapter } from "./mockHealthAdapter";
+import { MockBridges_build, MockBridgeLog } from "./mockBridges";
+import { Persistence } from "../../src/utils/persistence";
 
 export function SyncTestUtils_mockDispatch(cb: (ds: IDispatch) => void): IAction | IThunk {
   let extractedAction: IAction | IThunk | undefined;
@@ -44,7 +48,8 @@ export async function SyncTestUtils_startWorkout(mockReducer: MockReducer<IState
 }
 
 export async function SyncTestUtils_finishWorkout(mockReducer: MockReducer<IState, IAction, IEnv>): Promise<void> {
-  await mockReducer.run([{ type: "FinishProgramDayAction", id: 0 }]);
+  const startTime = mockReducer.state.storage.progress?.[0]?.startTime ?? 0;
+  await mockReducer.run([{ type: "FinishProgramDayAction", id: 0, startTime, healthSync: false }]);
 }
 
 export async function SyncTestUtils_logWorkout(
@@ -153,6 +158,7 @@ export async function SyncTestUtils_initTheApp(deviceId: string): Promise<{
   env: IEnv;
   iapAdapter: MockIapAdapter;
   healthAdapter: MockHealthAdapter;
+  bridgeLog: MockBridgeLog;
 }> {
   const aStorage = { ...Storage_getDefault(), email: "admin@example.com" };
   const log = new MockLogUtil();
@@ -176,7 +182,22 @@ export async function SyncTestUtils_initTheApp(deviceId: string): Promise<{
   const queue = new AsyncQueue();
   const iapAdapter = new MockIapAdapter();
   const healthAdapter = new MockHealthAdapter();
-  const env: IEnv = { service, audio: new MockAudioInterface(), queue, iap: iapAdapter, health: healthAdapter };
+  const bridges = MockBridges_build();
+  const env: IEnv = {
+    service,
+    audio: new MockAudioInterface(),
+    queue,
+    iap: iapAdapter,
+    health: healthAdapter,
+    timer: bridges.timer,
+    workout: bridges.workout,
+    watch: bridges.watch,
+    keychain: bridges.keychain,
+    mirroring: bridges.mirroring,
+    heartRate: new HeartRateStore(bridges.mirroring),
+    persistence: new Persistence(),
+    loginConflict: new LoginConflictPrompt(async () => undefined),
+  };
   const url = UrlUtils_build("https://www.liftosaur.com");
   const initialState = await getInitialState(fetch, { url, storage: aStorage, deviceId });
   const mockReducer = MockReducer.build(initialState, env);
@@ -191,7 +212,7 @@ export async function SyncTestUtils_initTheApp(deviceId: string): Promise<{
   await mockReducer.run([
     SyncTestUtils_mockDispatch((ds) => Program_cloneProgram(ds, basicBeginnerProgram, initialState.storage.settings)),
   ]);
-  return { di, mockFetch, log, mockReducer, env, iapAdapter, healthAdapter };
+  return { di, mockFetch, log, mockReducer, env, iapAdapter, healthAdapter, bridgeLog: bridges.log };
 }
 
 export async function SyncTestUtils_initTheAppAndRecordWorkout(deviceId: string): Promise<{
@@ -202,6 +223,7 @@ export async function SyncTestUtils_initTheAppAndRecordWorkout(deviceId: string)
   env: IEnv;
   iapAdapter: MockIapAdapter;
   healthAdapter: MockHealthAdapter;
+  bridgeLog: MockBridgeLog;
 }> {
   const result = await SyncTestUtils_initTheApp(deviceId);
   await SyncTestUtils_logWorkout(result.mockReducer, basicBeginnerProgram, [

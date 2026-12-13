@@ -62,7 +62,10 @@ export function BottomSheetNextWorkoutContent(props: IBottomSheetNextWorkoutCont
           dispatch={props.dispatch}
         />
       )}
-      <View className="flex-row justify-between pt-6 bg-background-default" style={{ paddingBottom: insets.bottom }}>
+      <View
+        className="flex-row flex-wrap justify-around pt-4 gap-x-3 gap-y-2 bg-background-default"
+        style={{ paddingBottom: insets.bottom }}
+      >
         <LinkButton
           name="change-next-day"
           data-testid="change-next-day"
@@ -71,7 +74,7 @@ export function BottomSheetNextWorkoutContent(props: IBottomSheetNextWorkoutCont
         >
           <View className="flex-row items-center">
             <IconSwap color={Tailwind_colors().blue[400]} size={16} />
-            <Text className="pl-1 text-sm font-bold underline text-text-link">Change next workout</Text>
+            <Text className="pl-1 text-sm font-bold underline text-text-link">Select next workout</Text>
           </View>
         </LinkButton>
         <LinkButton

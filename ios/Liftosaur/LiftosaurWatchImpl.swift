@@ -14,7 +14,6 @@ import WatchConnectivity
   private var lastStorageReceivedFromWatch: String?
   private var pendingClearAuth = false
 
-  private var pendingFinishWorkoutCompletion: ((Bool) -> Void)?
   private var pendingLogsCompletion: ((String?) -> Void)?
 
   // MARK: - Setup
@@ -66,20 +65,30 @@ import WatchConnectivity
       return
     }
 
-    var message: [String: Any] = ["storage": filteredStorageJson]
+    var message: [String: Any] = [:]
+    if let compressed = StoragePayloadCompression.compressIfLarge(filteredStorageJson) {
+      Logger.wc.info("sendStorage: compressing payload \(filteredStorageJson.utf8.count) -> \(compressed.count) bytes")
+      message["storageZ"] = compressed
+    } else {
+      message["storage"] = filteredStorageJson
+    }
     if pendingClearAuth {
       pendingClearAuth = false
       message["clearAuth"] = true
     }
 
     if session.isReachable {
-      session.sendMessage(message, replyHandler: nil)
+      session.sendMessage(message, replyHandler: nil, errorHandler: { error in
+        Logger.wc.error("sendStorage: sendMessage failed: \(error)")
+        Self.logPayloadTooLarge(error: error, storageJson: filteredStorageJson, path: "sendMessage")
+      })
       Logger.wc.info("sendStorage: sendMessage (reachable)")
     } else {
       do {
         try session.updateApplicationContext(message)
         Logger.wc.info("sendStorage: updateApplicationContext")
       } catch {
+        Self.logPayloadTooLarge(error: error, storageJson: filteredStorageJson, path: "applicationContext")
         if session.isPaired {
           session.transferUserInfo(message)
           Logger.wc.info("sendStorage: transferUserInfo fallback")
@@ -89,6 +98,18 @@ import WatchConnectivity
       }
     }
     lastStorageSentToWatch = filteredStorageJson
+  }
+
+  private static func logPayloadTooLarge(error: Error, storageJson: String, path: String) {
+    guard (error as? WCError)?.code == .payloadTooLarge else { return }
+    let size = storageJson.utf8.count
+    let breakdown = StoragePayloadCompression.sizeBreakdown(storageJson)
+    Logger.wc.info("sendStorage: payload too large via \(path): total=\(size) bytes, \(breakdown)")
+    LiftosaurEventReporterImpl.shared.logTelemetry(name: "phone-storage-too-large", extra: [
+      "path": path,
+      "size": String(size),
+      "breakdown": breakdown,
+    ])
   }
 
   @objc public func sendAuth(token: String, expiresAt: Double, userId: String?) {
@@ -104,6 +125,21 @@ import WatchConnectivity
       session.sendMessage(authData, replyHandler: nil)
     } else {
       session.transferUserInfo(authData)
+    }
+  }
+
+  // transferUserInfo as well as sendMessage: a lost acknowledgement leaves the watch holding records
+  // forever, and the queued transport survives the phone going unreachable straight after the merge.
+  @objc public func sendStorageAck(_ historyIds: NSArray) {
+    guard let session = session, session.activationState == .activated else { return }
+    guard session.isPaired && session.isWatchAppInstalled else { return }
+    let ids = historyIds.compactMap { $0 as? String }
+    guard !ids.isEmpty else { return }
+    let payload: [String: Any] = ["type": "watchStorageAck", "ids": ids]
+    if session.isReachable {
+      session.sendMessage(payload, replyHandler: nil)
+    } else {
+      session.transferUserInfo(payload)
     }
   }
 
@@ -134,56 +170,39 @@ import WatchConnectivity
     lastStorageSentToWatch = nil
   }
 
-  @objc public func sendFinishWorkout(completion: @escaping (Bool) -> Void) {
-    guard let session = session, session.activationState == .activated,
-          session.isPaired && session.isWatchAppInstalled else {
-      completion(false); return
-    }
-    let message: [String: Any] = ["type": "finishWorkout"]
-    if session.isReachable {
-      var didComplete = false
-      let done: (Bool) -> Void = { watchSaved in
-        DispatchQueue.main.async {
-          guard !didComplete else { return }
-          didComplete = true
-          let cleanup: [String: Any] = ["type": "finishWorkout", "phoneSaved": !watchSaved]
-          session.transferUserInfo(cleanup)
-          completion(watchSaved)
-        }
-      }
-      DispatchQueue.main.asyncAfter(deadline: .now() + 5) {
-        done(false)
-      }
-      session.sendMessage(message, replyHandler: { reply in
-        done((reply["watchSaved"] as? Bool) ?? false)
-      }, errorHandler: { _ in
-        done(false)
-      })
-    } else {
-      let cleanup: [String: Any] = ["type": "finishWorkout", "phoneSaved": true]
-      session.transferUserInfo(cleanup)
-      completion(false)
-    }
-  }
-
-  @objc public func sendDiscardWorkout() {
-    guard let session = session, session.activationState == .activated else { return }
-    guard session.isPaired && session.isWatchAppInstalled else { return }
-    let payload: [String: Any] = ["type": "discardWorkout"]
-    if session.isReachable {
-      session.sendMessage(payload, replyHandler: nil)
-    }
-    session.transferUserInfo(payload)
-  }
-
   @objc public func requestLogs(completion: @escaping (String?) -> Void) {
     guard let session = session, session.activationState == .activated, session.isReachable else {
+      Logger.wc.info("requestLogs skipped: activation \(self.session?.activationState.rawValue ?? -1), reachable \(self.session?.isReachable ?? false)")
       completion(nil); return
     }
-    session.sendMessage(["type": "requestLogs"], replyHandler: { reply in
-      completion(reply["logs"] as? String)
-    }, errorHandler: { _ in
-      completion(nil)
+    fetchLogChunk(session: session, offset: 0, collected: Data(), completion: completion)
+  }
+
+  private func fetchLogChunk(session: WCSession, offset: Int, collected: Data, completion: @escaping (String?) -> Void) {
+    let partial: () -> String? = { collected.isEmpty ? nil : String(data: collected, encoding: .utf8) }
+    session.sendMessage(["type": "requestLogs", "offset": offset], replyHandler: { reply in
+      if let legacy = reply["logs"] as? String {
+        completion(legacy); return
+      }
+      guard let compressed = reply["logsZ"] as? Data,
+            let raw = try? (compressed as NSData).decompressed(using: .zlib) as Data else {
+        Logger.wc.error("requestLogs: undecodable chunk at offset \(offset), keys \(reply.keys)")
+        completion(partial()); return
+      }
+      var next = collected
+      next.append(raw)
+      let done = reply["done"] as? Bool ?? true
+      let nextOffset = reply["next"] as? Int ?? 0
+      if done || nextOffset <= offset {
+        Logger.wc.info("requestLogs: received \(next.count) bytes from the watch")
+        completion(String(data: next, encoding: .utf8))
+      } else {
+        self.fetchLogChunk(session: session, offset: nextOffset, collected: next, completion: completion)
+      }
+    }, errorHandler: { error in
+      let code = (error as? WCError)?.code.rawValue ?? -1
+      Logger.wc.error("requestLogs failed at offset \(offset), WCError \(code): \(error.localizedDescription)")
+      completion(partial())
     })
   }
 
@@ -271,7 +290,7 @@ extension LiftosaurWatchImpl {
       replyHandler?(["success": true])
 
     case "watchStorage":
-      if let storageJson = message["storage"] as? String {
+      if let storageJson = StoragePayloadCompression.extractStorageJson(message) {
         if lastStorageReceivedFromWatch == storageJson {
           replyHandler?(["success": true])
           return

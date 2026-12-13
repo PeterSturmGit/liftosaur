@@ -2,6 +2,7 @@ import { JSX, createContext, useContext } from "react";
 import { createStackNavigator } from "@react-navigation/stack";
 import { createBottomTabNavigator } from "@react-navigation/bottom-tabs";
 import { useTrackedState } from "./TrackedStateContext";
+import { DashboardEvaluationProvider } from "../components/dashboard/dashboardEvaluation";
 import type {
   IOnboardingStackParamList,
   IHomeStackParamList,
@@ -16,11 +17,23 @@ import type { IScreen } from "../models/screen";
 import { NavHeader } from "./NavHeader";
 import { ScreenErrorBoundary } from "../components/screenErrorBoundary";
 import { Tailwind_semantic } from "../utils/tailwindConfig";
+import { useSystemTheme } from "../utils/theme";
 import { NavScreenMain } from "./screens/NavScreenHome";
+import {
+  NavScreenFeedFilter,
+  NavScreenFollowInvite,
+  NavScreenFriendFollower,
+  NavScreenFriendInvite,
+  NavScreenFriendProfile,
+  NavScreenFriendProgram,
+  NavScreenFriendPrograms,
+  NavScreenFriendRequest,
+  NavScreenFriends,
+  NavScreenProgramEdits,
+} from "./screens/NavScreenFriends";
 import {
   NavScreenPrograms,
   NavScreenEditProgram,
-  NavScreenEditProgramExercise,
   NavScreenMuscles,
   NavScreenOnerms,
   NavScreenProgramSelect,
@@ -31,17 +44,21 @@ import {
   NavScreenUnits,
   NavScreenSetupEquipment,
   NavScreenSetupPlates,
+  NavScreenHearAboutUs,
   NavScreenProgramSelectOnboarding,
   NavScreenProgramsOnboarding,
   NavScreenProgramPreviewOnboarding,
 } from "./screens/NavScreenOnboarding";
 import { NavScreenProgress, NavScreenFinishDay, NavScreenSubscription } from "./screens/NavScreenWorkout";
-import { NavScreenGraphs } from "./screens/NavScreenGraphs";
+import { NavScreenDashboardEdit, NavScreenGraphs } from "./screens/NavScreenGraphs";
 import {
   NavScreenSettings,
   NavScreenAccount,
   NavScreenTimers,
+  NavScreenRm1Formula,
+  NavScreenNotifications,
   NavScreenPlates,
+  NavScreenEquipmentDetail,
   NavScreenGyms,
   NavScreenExercises,
   NavScreenAppleHealth,
@@ -49,6 +66,7 @@ import {
   NavScreenMuscleGroups,
   NavScreenStats,
   NavScreenMeasurements,
+  NavScreenSleepNutrition,
   NavScreenExerciseStats,
   NavScreenApiKeys,
   NavScreenRecentImports,
@@ -59,16 +77,20 @@ import { NavModalAmrap } from "./modals/NavModalAmrap";
 import { NavModalExercisePicker } from "./modals/NavModalExercisePicker";
 import { NavModalEditProgramExercisePicker } from "./modals/NavModalEditProgramExercisePicker";
 import { NavModalEditTarget } from "./modals/NavModalEditTarget";
+import { NavModalSetTimer } from "./modals/NavModalSetTimer";
+import { NavModalSetTimerEdit } from "./modals/NavModalSetTimerEdit";
+import { NavModalRoundingInfo } from "./modals/NavModalRoundingInfo";
 import { NavModalDate } from "./modals/NavModalDate";
 import { NavModal1RM } from "./modals/NavModal1RM";
+import { NavModalUpdateProgramWeight } from "./modals/NavModalUpdateProgramWeight";
 import { NavModalEquipment } from "./modals/NavModalEquipment";
 import { NavModalWorkoutSuperset } from "./modals/NavModalWorkoutSuperset";
 import { NavModalPlaygroundEditExercise } from "./modals/NavModalPlaygroundEditExercise";
 import { NavModalCoupon } from "./modals/NavModalCoupon";
+import { NavModalThanksgiving } from "./modals/NavModalThanksgiving";
 import { NavModalNewGym } from "./modals/NavModalNewGym";
 import { NavModalNewEquipment } from "./modals/NavModalNewEquipment";
 import { NavModalPlates } from "./modals/NavModalPlates";
-import { NavModalNewFixedWeight } from "./modals/NavModalNewFixedWeight";
 import { NavModalCreateProgram } from "./modals/NavModalCreateProgram";
 import { NavModalImportFromLink } from "./modals/NavModalImportFromLink";
 import { NavModalAffiliate } from "./modals/NavModalAffiliate";
@@ -77,24 +99,23 @@ import { NavModalDayFromAdhoc } from "./modals/NavModalDayFromAdhoc";
 import { NavModalNextWorkout } from "./modals/NavModalNextWorkout";
 import { NavModalWhatsnew } from "./modals/NavModalWhatsnew";
 import { NavModalSignupRequest } from "./modals/NavModalSignupRequest";
+import { NavModalHearAboutUs } from "./modals/NavModalHearAboutUs";
 import { NavModalCorruptedState } from "./modals/NavModalCorruptedState";
+import { NavModalLoginConflict } from "./modals/NavModalLoginConflict";
 import { NavModalDebug } from "./modals/NavModalDebug";
 import { NavModalWorkoutShare } from "./modals/NavModalWorkoutShare";
 import { NavModalSocialShare } from "./modals/NavModalSocialShare";
 import { NavModalCustomExercise } from "./modals/NavModalCustomExercise";
 import { NavModalMusclesOverride } from "./modals/NavModalMusclesOverride";
-import { NavModalEditProgramExerciseSet } from "./modals/NavModalEditProgramExerciseSet";
-import { NavModalEditProgramExerciseSuperset } from "./modals/NavModalEditProgramExerciseSuperset";
-import { NavModalCreateStateVariable } from "./modals/NavModalCreateStateVariable";
 import { NavModalTour } from "./modals/NavModalTour";
 import { NavModalEditProgramMenu } from "./modals/NavModalEditProgramMenu";
 import { NavModalProgramNextDay } from "./modals/NavModalProgramNextDay";
 import { NavModalProgramImageExport } from "./modals/NavModalProgramImageExport";
 import { NavModalProgramRevisions } from "./modals/NavModalProgramRevisions";
-import { NavModalEditProgressScript } from "./modals/NavModalEditProgressScript";
-import { NavModalEditUpdateScript } from "./modals/NavModalEditUpdateScript";
 import { NavModalMonthCalendar } from "./modals/NavModalMonthCalendar";
 import { NavModalAccount } from "./modals/NavModalAccount";
+import { NavModalEmailAuth } from "./modals/NavModalEmailAuth";
+import { NavModalChangePassword } from "./modals/NavModalChangePassword";
 import { NavModalSubscriptionInfo } from "./modals/NavModalSubscriptionInfo";
 import { NavModalWeekInsightsDetails } from "./modals/NavModalWeekInsightsDetails";
 import { NavModalSetSplit } from "./modals/NavModalSetSplit";
@@ -104,12 +125,15 @@ import { NavModalWeekStats } from "./modals/NavModalWeekStats";
 import { NavModalDayStats } from "./modals/NavModalDayStats";
 import { NavModalExerciseStats } from "./modals/NavModalExerciseStats";
 import { NavModalEditExerciseChange } from "./modals/NavModalEditExerciseChange";
-import { NavModalGraphs } from "./modals/NavModalGraphs";
 import { NavModalStatsSettings } from "./modals/NavModalStatsSettings";
 import { NavModalProgramInfo } from "./modals/NavModalProgramInfo";
 import { NavModalChangeNextDay } from "./modals/NavModalChangeNextDay";
 import { NavModalInputSelect } from "./modals/NavModalInputSelect";
+import { NavModalStateVars } from "./modals/NavModalStateVars";
+import { NavModalAcrossProgram } from "./modals/NavModalAcrossProgram";
+import { NavModalCreateStateVar } from "./modals/NavModalCreateStateVar";
 import { NavModalTextInput } from "./modals/NavModalTextInput";
+import { NavModalEditDetails } from "./modals/NavModalEditDetails";
 import { NavModalRepMaxCalculator } from "./modals/NavModalRepMaxCalculator";
 import { NavModalMuscleGroupMusclePicker } from "./modals/NavModalMuscleGroupMusclePicker";
 import { NavModalPhotoPicker } from "./modals/NavModalPhotoPicker";
@@ -119,6 +143,11 @@ import { NavModalExerciseCloneLibrary } from "./modals/NavModalExerciseCloneLibr
 import { NavModalExerciseTypesPicker } from "./modals/NavModalExerciseTypesPicker";
 import { NavModalExerciseMusclesPicker } from "./modals/NavModalExerciseMusclesPicker";
 import { NavModalHelp } from "./modals/NavModalHelp";
+import { NavModalExerciseLiftoEditor } from "./modals/NavModalExerciseLiftoEditor";
+import { NavModalDayLiftoEditor } from "./modals/NavModalDayLiftoEditor";
+import { NavModalDashboards } from "./modals/NavModalDashboards";
+import { NavModalDashboardWidget } from "./modals/NavModalDashboardWidget";
+import { NavModalLiftoEditorExercisePicker } from "./modals/NavModalLiftoEditorExercisePicker";
 
 function renderScreenWithErrorBoundary(args: {
   route: { name: string };
@@ -141,14 +170,18 @@ const MeStack = createStackNavigator<IMeStackParamList>();
 const Tab = createBottomTabNavigator<IRootTabParamList>();
 const RootStack = createStackNavigator<IRootStackParamList>();
 
-// eslint-disable-next-line @typescript-eslint/explicit-function-return-type
-function useStackScreenOptions() {
-  // Tailwind_semantic reads theme from the DOM (set by side effect on settings.theme).
-  // Narrow subscription to theme so options re-evaluate only on theme toggle, not every dispatch.
+// Tailwind_semantic reads theme from the DOM (set by side effect on settings.theme and the OS theme).
+// Narrow subscription to theme so options re-evaluate only on theme change, not every dispatch.
+function useThemeRerender(): void {
   const trackedState = useTrackedState();
-
+  useSystemTheme();
   // eslint-disable-next-line no-void
   void trackedState.storage.settings.theme;
+}
+
+// eslint-disable-next-line @typescript-eslint/explicit-function-return-type
+function useStackScreenOptions() {
+  useThemeRerender();
   return {
     header: NavHeader,
     animationEnabled: false,
@@ -170,6 +203,16 @@ function OnboardingStackScreen(): JSX.Element {
       <OnboardingStack.Screen name="units" component={NavScreenUnits} />
       <OnboardingStack.Screen name="setupequipment" component={NavScreenSetupEquipment} />
       <OnboardingStack.Screen name="setupplates" component={NavScreenSetupPlates} />
+      <OnboardingStack.Screen
+        name="equipmentDetail"
+        component={NavScreenEquipmentDetail}
+        options={{ headerShown: true, header: NavHeader }}
+      />
+      <OnboardingStack.Screen
+        name="hearaboutus"
+        component={NavScreenHearAboutUs}
+        options={{ headerShown: true, header: NavHeader }}
+      />
       <OnboardingStack.Screen name="programselect" component={NavScreenProgramSelectOnboarding} />
       <OnboardingStack.Screen name="programs" component={NavScreenProgramsOnboarding} />
       <OnboardingStack.Screen name="programPreview" component={NavScreenProgramPreviewOnboarding} />
@@ -185,6 +228,10 @@ function HomeStackScreen(): JSX.Element {
       <HomeStack.Screen name="main" component={NavScreenMain} />
       <HomeStack.Screen name="progress" component={NavScreenProgress} getId={({ params }) => String(params?.id ?? 0)} />
       <HomeStack.Screen name="exerciseStats" component={NavScreenExerciseStats} />
+      <HomeStack.Screen name="friendProfile" component={NavScreenFriendProfile} />
+      <HomeStack.Screen name="friendPrograms" component={NavScreenFriendPrograms} />
+      <HomeStack.Screen name="friendProgram" component={NavScreenFriendProgram} />
+      <HomeStack.Screen name="feedFilter" component={NavScreenFeedFilter} />
     </HomeStack.Navigator>
   );
 }
@@ -195,11 +242,11 @@ function ProgramStackScreen(): JSX.Element {
     <ProgramStack.Navigator screenOptions={screenOptions} screenLayout={renderScreenWithErrorBoundary}>
       <ProgramStack.Screen name="programs" component={NavScreenPrograms} />
       <ProgramStack.Screen name="editProgram" component={NavScreenEditProgram} />
-      <ProgramStack.Screen name="editProgramExercise" component={NavScreenEditProgramExercise} />
       <ProgramStack.Screen name="onerms" component={NavScreenOnerms} />
       <ProgramStack.Screen name="programselect" component={NavScreenProgramSelect} />
       <ProgramStack.Screen name="programPreview" component={NavScreenProgramPreview} />
       <ProgramStack.Screen name="exerciseStats" component={NavScreenExerciseStats} />
+      <ProgramStack.Screen name="programEdits" component={NavScreenProgramEdits} />
     </ProgramStack.Navigator>
   );
 }
@@ -214,7 +261,6 @@ function WorkoutStackScreen(): JSX.Element {
         getId={({ params }) => String(params?.id ?? 0)}
       />
       <WorkoutStack.Screen name="finishDay" component={NavScreenFinishDay} />
-      <WorkoutStack.Screen name="editProgramExercise" component={NavScreenEditProgramExercise} />
       <WorkoutStack.Screen name="muscles" component={NavScreenMuscles} />
       <WorkoutStack.Screen name="exerciseStats" component={NavScreenExerciseStats} />
     </WorkoutStack.Navigator>
@@ -226,6 +272,7 @@ function GraphsStackScreen(): JSX.Element {
   return (
     <GraphsStack.Navigator screenOptions={screenOptions} screenLayout={renderScreenWithErrorBoundary}>
       <GraphsStack.Screen name="graphsList" component={NavScreenGraphs} />
+      <GraphsStack.Screen name="dashboardEdit" component={NavScreenDashboardEdit} />
       <GraphsStack.Screen
         name="progress"
         component={NavScreenProgress}
@@ -242,7 +289,10 @@ function MeStackScreen(): JSX.Element {
       <MeStack.Screen name="settings" component={NavScreenSettings} />
       <MeStack.Screen name="account" component={NavScreenAccount} />
       <MeStack.Screen name="timers" component={NavScreenTimers} />
+      <MeStack.Screen name="rm1Formula" component={NavScreenRm1Formula} />
+      <MeStack.Screen name="notifications" component={NavScreenNotifications} />
       <MeStack.Screen name="plates" component={NavScreenPlates} />
+      <MeStack.Screen name="equipmentDetail" component={NavScreenEquipmentDetail} />
       <MeStack.Screen name="gyms" component={NavScreenGyms} />
       <MeStack.Screen name="exercises" component={NavScreenExercises} />
       <MeStack.Screen name="appleHealth" component={NavScreenAppleHealth} />
@@ -250,6 +300,7 @@ function MeStackScreen(): JSX.Element {
       <MeStack.Screen name="muscleGroups" component={NavScreenMuscleGroups} />
       <MeStack.Screen name="stats" component={NavScreenStats} />
       <MeStack.Screen name="measurements" component={NavScreenMeasurements} />
+      <MeStack.Screen name="sleepNutrition" component={NavScreenSleepNutrition} />
       <MeStack.Screen name="exerciseStats" component={NavScreenExerciseStats} />
       <MeStack.Screen name="apiKeys" component={NavScreenApiKeys} />
       <MeStack.Screen name="recentImports" component={NavScreenRecentImports} />
@@ -258,8 +309,16 @@ function MeStackScreen(): JSX.Element {
       <MeStack.Screen name="programPreview" component={NavScreenProgramPreview} />
       <MeStack.Screen name="progress" component={NavScreenProgress} getId={({ params }) => String(params?.id ?? 0)} />
       <MeStack.Screen name="onerms" component={NavScreenOnerms} />
-      <MeStack.Screen name="editProgramExercise" component={NavScreenEditProgramExercise} />
       <MeStack.Screen name="editProgram" component={NavScreenEditProgram} />
+      <MeStack.Screen name="friends" component={NavScreenFriends} />
+      <MeStack.Screen name="friendInvite" component={NavScreenFriendInvite} />
+      <MeStack.Screen name="followInvite" component={NavScreenFollowInvite} />
+      <MeStack.Screen name="friendRequest" component={NavScreenFriendRequest} />
+      <MeStack.Screen name="friendFollower" component={NavScreenFriendFollower} />
+      <MeStack.Screen name="friendProfile" component={NavScreenFriendProfile} />
+      <MeStack.Screen name="friendPrograms" component={NavScreenFriendPrograms} />
+      <MeStack.Screen name="friendProgram" component={NavScreenFriendProgram} />
+      <MeStack.Screen name="programEdits" component={NavScreenProgramEdits} />
     </MeStack.Navigator>
   );
 }
@@ -271,10 +330,7 @@ const tabScreenOptions = {
 };
 // eslint-disable-next-line @typescript-eslint/explicit-function-return-type
 function useRootScreenOptions() {
-  const trackedState = useTrackedState();
-
-  // eslint-disable-next-line no-void
-  void trackedState.storage.settings.theme;
+  useThemeRerender();
   return {
     headerShown: false,
     animationEnabled: false,
@@ -295,7 +351,14 @@ function MainTabsScreen(): JSX.Element {
   );
 }
 
-const onboardingScreens: IScreen[] = ["first", "units", "setupequipment", "setupplates", "programselect"];
+const onboardingScreens: IScreen[] = [
+  "first",
+  "units",
+  "setupequipment",
+  "setupplates",
+  "hearaboutus",
+  "programselect",
+];
 
 const InitialScreenContext = createContext<IScreen | undefined>(undefined);
 
@@ -305,93 +368,106 @@ export function AppNavigator(props: { initialScreen?: IScreen }): JSX.Element {
   const stackScreenOptions = useStackScreenOptions();
   const isOnboarding = initialScreen ? onboardingScreens.includes(initialScreen) : false;
   return (
-    <InitialScreenContext.Provider value={initialScreen}>
-      <RootStack.Navigator
-        screenOptions={rootScreenOptions}
-        screenLayout={renderScreenWithErrorBoundary}
-        initialRouteName={isOnboarding ? "onboarding" : "mainTabs"}
-      >
-        <RootStack.Screen name="onboarding" component={OnboardingStackScreen} />
-        <RootStack.Screen name="mainTabs" component={MainTabsScreen} />
-        <RootStack.Screen
-          name="subscription"
-          component={NavScreenSubscription}
-          options={{ ...stackScreenOptions, headerShown: true }}
-        />
-        <RootStack.Group
-          screenOptions={{
-            presentation: "transparentModal",
-            headerShown: false,
-            cardOverlayEnabled: false,
-            cardStyle: { backgroundColor: "transparent" },
-          }}
+    <DashboardEvaluationProvider>
+      <InitialScreenContext.Provider value={initialScreen}>
+        <RootStack.Navigator
+          screenOptions={rootScreenOptions}
+          screenLayout={renderScreenWithErrorBoundary}
+          initialRouteName={isOnboarding ? "onboarding" : "mainTabs"}
         >
-          <RootStack.Screen name="amrapModal" component={NavModalAmrap} />
-          <RootStack.Screen name="exercisePickerModal" component={NavModalExercisePicker} />
-          <RootStack.Screen name="editProgramExercisePickerModal" component={NavModalEditProgramExercisePicker} />
-          <RootStack.Screen name="editSetTargetModal" component={NavModalEditTarget} />
-          <RootStack.Screen name="dateModal" component={NavModalDate} />
-          <RootStack.Screen name="rm1Modal" component={NavModal1RM} />
-          <RootStack.Screen name="equipmentModal" component={NavModalEquipment} />
-          <RootStack.Screen name="supersetPickerModal" component={NavModalWorkoutSuperset} />
-          <RootStack.Screen name="playgroundEditModal" component={NavModalPlaygroundEditExercise} />
-          <RootStack.Screen name="couponModal" component={NavModalCoupon} />
-          <RootStack.Screen name="newGymModal" component={NavModalNewGym} />
-          <RootStack.Screen name="newEquipmentModal" component={NavModalNewEquipment} />
-          <RootStack.Screen name="newPlateModal" component={NavModalPlates} />
-          <RootStack.Screen name="newFixedWeightModal" component={NavModalNewFixedWeight} />
-          <RootStack.Screen name="createProgramModal" component={NavModalCreateProgram} />
-          <RootStack.Screen name="importFromLinkModal" component={NavModalImportFromLink} />
-          <RootStack.Screen name="affiliateModal" component={NavModalAffiliate} />
-          <RootStack.Screen name="importFromOtherAppsModal" component={NavModalImportFromOtherApps} />
-          <RootStack.Screen name="dayFromAdhocModal" component={NavModalDayFromAdhoc} />
-          <RootStack.Screen name="nextWorkoutModal" component={NavModalNextWorkout} />
-          <RootStack.Screen name="whatsnewModal" component={NavModalWhatsnew} />
-          <RootStack.Screen name="signupRequestModal" component={NavModalSignupRequest} />
-          <RootStack.Screen name="corruptedStateModal" component={NavModalCorruptedState} />
-          <RootStack.Screen name="debugModal" component={NavModalDebug} />
-          <RootStack.Screen name="workoutShareModal" component={NavModalWorkoutShare} />
-          <RootStack.Screen name="socialShareModal" component={NavModalSocialShare} />
-          <RootStack.Screen name="customExerciseModal" component={NavModalCustomExercise} />
-          <RootStack.Screen name="musclesOverrideModal" component={NavModalMusclesOverride} />
-          <RootStack.Screen name="editProgramExerciseSetModal" component={NavModalEditProgramExerciseSet} />
-          <RootStack.Screen name="editProgramExerciseSupersetModal" component={NavModalEditProgramExerciseSuperset} />
-          <RootStack.Screen name="createStateVariableModal" component={NavModalCreateStateVariable} />
-          <RootStack.Screen name="tourModal" component={NavModalTour} />
-          <RootStack.Screen name="editProgramMenuModal" component={NavModalEditProgramMenu} />
-          <RootStack.Screen name="programNextDayModal" component={NavModalProgramNextDay} />
-          <RootStack.Screen name="programImageExportModal" component={NavModalProgramImageExport} />
-          <RootStack.Screen name="programRevisionsModal" component={NavModalProgramRevisions} />
-          <RootStack.Screen name="editProgressScriptModal" component={NavModalEditProgressScript} />
-          <RootStack.Screen name="editUpdateScriptModal" component={NavModalEditUpdateScript} />
-          <RootStack.Screen name="monthCalendarModal" component={NavModalMonthCalendar} />
-          <RootStack.Screen name="accountModal" component={NavModalAccount} />
-          <RootStack.Screen name="subscriptionInfoModal" component={NavModalSubscriptionInfo} />
-          <RootStack.Screen name="weekInsightsDetailsModal" component={NavModalWeekInsightsDetails} />
-          <RootStack.Screen name="setSplitModal" component={NavModalSetSplit} />
-          <RootStack.Screen name="plannerSettingsModal" component={NavModalPlannerSettings} />
-          <RootStack.Screen name="editMuscleGroupsModal" component={NavModalEditMuscleGroups} />
-          <RootStack.Screen name="weekStatsModal" component={NavModalWeekStats} />
-          <RootStack.Screen name="dayStatsModal" component={NavModalDayStats} />
-          <RootStack.Screen name="exerciseStatsModal" component={NavModalExerciseStats} />
-          <RootStack.Screen name="editExerciseChangeModal" component={NavModalEditExerciseChange} />
-          <RootStack.Screen name="graphsModal" component={NavModalGraphs} />
-          <RootStack.Screen name="statsSettingsModal" component={NavModalStatsSettings} />
-          <RootStack.Screen name="programInfoModal" component={NavModalProgramInfo} />
-          <RootStack.Screen name="changeNextDayModal" component={NavModalChangeNextDay} />
-          <RootStack.Screen name="inputSelectModal" component={NavModalInputSelect} />
-          <RootStack.Screen name="textInputModal" component={NavModalTextInput} />
-          <RootStack.Screen name="repMaxCalculatorModal" component={NavModalRepMaxCalculator} />
-          <RootStack.Screen name="muscleGroupMusclePickerModal" component={NavModalMuscleGroupMusclePicker} />
-          <RootStack.Screen name="photoPickerModal" component={NavModalPhotoPicker} />
-          <RootStack.Screen name="exerciseImageSourceModal" component={NavModalExerciseImageSource} />
-          <RootStack.Screen name="exerciseImageLibraryModal" component={NavModalExerciseImageLibrary} />
-          <RootStack.Screen name="exerciseCloneLibraryModal" component={NavModalExerciseCloneLibrary} />
-          <RootStack.Screen name="exerciseTypesPickerModal" component={NavModalExerciseTypesPicker} />
-          <RootStack.Screen name="exerciseMusclesPickerModal" component={NavModalExerciseMusclesPicker} />
-          <RootStack.Screen name="helpModal" component={NavModalHelp} />
-        </RootStack.Group>
-      </RootStack.Navigator>
-    </InitialScreenContext.Provider>
+          <RootStack.Screen name="onboarding" component={OnboardingStackScreen} />
+          <RootStack.Screen name="mainTabs" component={MainTabsScreen} />
+          <RootStack.Screen
+            name="subscription"
+            component={NavScreenSubscription}
+            options={{ ...stackScreenOptions, headerShown: true }}
+          />
+          <RootStack.Group
+            screenOptions={{
+              presentation: "transparentModal",
+              headerShown: false,
+              cardOverlayEnabled: false,
+              cardStyle: { backgroundColor: "transparent" },
+            }}
+          >
+            <RootStack.Screen name="amrapModal" component={NavModalAmrap} />
+            <RootStack.Screen name="exercisePickerModal" component={NavModalExercisePicker} />
+            <RootStack.Screen name="editProgramExercisePickerModal" component={NavModalEditProgramExercisePicker} />
+            <RootStack.Screen name="editSetTargetModal" component={NavModalEditTarget} />
+            <RootStack.Screen name="setTimerModal" component={NavModalSetTimer} />
+            <RootStack.Screen name="setTimerEditModal" component={NavModalSetTimerEdit} />
+            <RootStack.Screen name="roundingInfoModal" component={NavModalRoundingInfo} />
+            <RootStack.Screen name="dateModal" component={NavModalDate} />
+            <RootStack.Screen name="rm1Modal" component={NavModal1RM} />
+            <RootStack.Screen name="updateProgramWeightModal" component={NavModalUpdateProgramWeight} />
+            <RootStack.Screen name="equipmentModal" component={NavModalEquipment} />
+            <RootStack.Screen name="supersetPickerModal" component={NavModalWorkoutSuperset} />
+            <RootStack.Screen name="playgroundEditModal" component={NavModalPlaygroundEditExercise} />
+            <RootStack.Screen name="couponModal" component={NavModalCoupon} />
+            <RootStack.Screen name="thanksgivingModal" component={NavModalThanksgiving} />
+            <RootStack.Screen name="newGymModal" component={NavModalNewGym} />
+            <RootStack.Screen name="newEquipmentModal" component={NavModalNewEquipment} />
+            <RootStack.Screen name="newPlateModal" component={NavModalPlates} />
+            <RootStack.Screen name="createProgramModal" component={NavModalCreateProgram} />
+            <RootStack.Screen name="importFromLinkModal" component={NavModalImportFromLink} />
+            <RootStack.Screen name="affiliateModal" component={NavModalAffiliate} />
+            <RootStack.Screen name="importFromOtherAppsModal" component={NavModalImportFromOtherApps} />
+            <RootStack.Screen name="dayFromAdhocModal" component={NavModalDayFromAdhoc} />
+            <RootStack.Screen name="nextWorkoutModal" component={NavModalNextWorkout} />
+            <RootStack.Screen name="whatsnewModal" component={NavModalWhatsnew} />
+            <RootStack.Screen name="signupRequestModal" component={NavModalSignupRequest} />
+            <RootStack.Screen name="hearAboutUsModal" component={NavModalHearAboutUs} />
+            <RootStack.Screen name="corruptedStateModal" component={NavModalCorruptedState} />
+            <RootStack.Screen name="loginConflictModal" component={NavModalLoginConflict} />
+            <RootStack.Screen name="debugModal" component={NavModalDebug} />
+            <RootStack.Screen name="workoutShareModal" component={NavModalWorkoutShare} />
+            <RootStack.Screen name="socialShareModal" component={NavModalSocialShare} />
+            <RootStack.Screen name="customExerciseModal" component={NavModalCustomExercise} />
+            <RootStack.Screen name="dashboardWidgetModal" component={NavModalDashboardWidget} />
+            <RootStack.Screen name="liftoEditorExercisePickerModal" component={NavModalLiftoEditorExercisePicker} />
+            <RootStack.Screen name="musclesOverrideModal" component={NavModalMusclesOverride} />
+            <RootStack.Screen name="tourModal" component={NavModalTour} />
+            <RootStack.Screen name="editProgramMenuModal" component={NavModalEditProgramMenu} />
+            <RootStack.Screen name="programNextDayModal" component={NavModalProgramNextDay} />
+            <RootStack.Screen name="programImageExportModal" component={NavModalProgramImageExport} />
+            <RootStack.Screen name="programRevisionsModal" component={NavModalProgramRevisions} />
+            <RootStack.Screen name="monthCalendarModal" component={NavModalMonthCalendar} />
+            <RootStack.Screen name="accountModal" component={NavModalAccount} />
+            <RootStack.Screen name="emailAuthModal" component={NavModalEmailAuth} />
+            <RootStack.Screen name="changePasswordModal" component={NavModalChangePassword} />
+            <RootStack.Screen name="subscriptionInfoModal" component={NavModalSubscriptionInfo} />
+            <RootStack.Screen name="weekInsightsDetailsModal" component={NavModalWeekInsightsDetails} />
+            <RootStack.Screen name="setSplitModal" component={NavModalSetSplit} />
+            <RootStack.Screen name="plannerSettingsModal" component={NavModalPlannerSettings} />
+            <RootStack.Screen name="editMuscleGroupsModal" component={NavModalEditMuscleGroups} />
+            <RootStack.Screen name="weekStatsModal" component={NavModalWeekStats} />
+            <RootStack.Screen name="dayStatsModal" component={NavModalDayStats} />
+            <RootStack.Screen name="exerciseStatsModal" component={NavModalExerciseStats} />
+            <RootStack.Screen name="editExerciseChangeModal" component={NavModalEditExerciseChange} />
+            <RootStack.Screen name="statsSettingsModal" component={NavModalStatsSettings} />
+            <RootStack.Screen name="programInfoModal" component={NavModalProgramInfo} />
+            <RootStack.Screen name="changeNextDayModal" component={NavModalChangeNextDay} />
+            <RootStack.Screen name="inputSelectModal" component={NavModalInputSelect} />
+            <RootStack.Screen name="stateVarsModal" component={NavModalStateVars} />
+            <RootStack.Screen name="acrossProgramModal" component={NavModalAcrossProgram} />
+            <RootStack.Screen name="createStateVarModal" component={NavModalCreateStateVar} />
+            <RootStack.Screen name="textInputModal" component={NavModalTextInput} />
+            <RootStack.Screen name="editDetailsModal" component={NavModalEditDetails} />
+            <RootStack.Screen name="repMaxCalculatorModal" component={NavModalRepMaxCalculator} />
+            <RootStack.Screen name="muscleGroupMusclePickerModal" component={NavModalMuscleGroupMusclePicker} />
+            <RootStack.Screen name="photoPickerModal" component={NavModalPhotoPicker} />
+            <RootStack.Screen name="exerciseImageSourceModal" component={NavModalExerciseImageSource} />
+            <RootStack.Screen name="exerciseImageLibraryModal" component={NavModalExerciseImageLibrary} />
+            <RootStack.Screen name="exerciseCloneLibraryModal" component={NavModalExerciseCloneLibrary} />
+            <RootStack.Screen name="exerciseTypesPickerModal" component={NavModalExerciseTypesPicker} />
+            <RootStack.Screen name="exerciseMusclesPickerModal" component={NavModalExerciseMusclesPicker} />
+            <RootStack.Screen name="helpModal" component={NavModalHelp} />
+            <RootStack.Screen name="exerciseLiftoEditorModal" component={NavModalExerciseLiftoEditor} />
+            <RootStack.Screen name="dayLiftoEditorModal" component={NavModalDayLiftoEditor} />
+            <RootStack.Screen name="dashboardsModal" component={NavModalDashboards} />
+          </RootStack.Group>
+        </RootStack.Navigator>
+      </InitialScreenContext.Provider>
+    </DashboardEvaluationProvider>
   );
 }

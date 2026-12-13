@@ -1,5 +1,6 @@
 import { IPlannerProgramExerciseEvaluatedSet } from "../pages/planner/models/types";
 import { IExerciseType, IProgramSet, ISettings, IWeight } from "../types";
+import { Rm1Formula_fromSettings } from "./rm1Formula";
 import { Equipment_getUnitOrDefaultForExerciseType } from "./equipment";
 import { Weight_evaluateWeight, Weight_rpePct, Weight_roundConvertTo } from "./weight";
 
@@ -26,16 +27,6 @@ export function ProgramSet_group(sets: IProgramSet[]): IProgramSet[][] {
   );
 }
 
-export function ProgramSet_approxTimeMs(set: IPlannerProgramExerciseEvaluatedSet, settings: ISettings): number {
-  const reps = set.maxrep;
-  const secondsPerRep = 7;
-  const prepareTime = 20;
-  const timeToRep = (prepareTime + (reps ?? 0) * secondsPerRep) * 1000;
-  const timeToRest = (settings.timers.workout || 0) * 1000;
-  const totalTime = timeToRep + timeToRest;
-  return totalTime;
-}
-
 export function ProgramSet_isEligibleForInferredWeight(set: IPlannerProgramExerciseEvaluatedSet): boolean {
   return set.weight == null && set.maxrep != null && set.rpe != null;
 }
@@ -50,7 +41,11 @@ export function ProgramSet_getEvaluatedWeight(
   const evaluatedWeight = originalWeight
     ? Weight_evaluateWeight(originalWeight, exerciseType, settings)
     : ProgramSet_isEligibleForInferredWeight(programSet) && programSet.maxrep != null && programSet.rpe != null
-      ? Weight_evaluateWeight(Weight_rpePct(programSet.maxrep, programSet.rpe), exerciseType, settings)
+      ? Weight_evaluateWeight(
+          Weight_rpePct(programSet.maxrep, programSet.rpe, Rm1Formula_fromSettings(settings)),
+          exerciseType,
+          settings
+        )
       : undefined;
   return evaluatedWeight ? Weight_roundConvertTo(evaluatedWeight, settings, unit, exerciseType) : undefined;
 }

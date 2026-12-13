@@ -46,21 +46,25 @@ Bench Press / 1x5, 1x3, 1x1, 5x5
 
 That would be 8 sets total - first 5 reps, then 3 reps, 1 rep, and then 5 sets of 5 reps.
 
-If you don't specify the weight, it'll use the weight calculated from
-<abbr title="RPE - Rate of Perceived Exertion - is a way to measure how close you are to failure. It's a scale from 1 to 10, where 1 is very easy, and 10 is failure.">RPE</abbr>
-tables, like [this one](/blog/images/rpetable.png). By default it'll assume you want to do exercises til failure (@10 RPE), so e.g. if you write:
+If you specify neither the weight nor the
+<abbr title="RPE - Rate of Perceived Exertion - is a way to measure how close you are to failure. It's a scale from 1 to 10, where 1 is very easy, and 10 is failure.">RPE</abbr>,
+like here:
 
 ```liftoscript
 Bench Press / 3x12
 ```
 
-It'll check in the RPE table that for if you want to do 12 reps til failure (@10 RPE), you probably should use 65% of 1RM, so it'll set the weight to 65% of 1RM under the hood. If you don't want to go to full failure, you can specify desired RPE:
+then the weight field will be empty during the workout, and you'll have to enter the weight yourself to finish a set.
+
+But if you specify the RPE, the weight will be calculated from RPE tables, like [this one](/blog/images/rpetable.png). So, if you write:
 
 ```liftoscript
 Bench Press / 3x12 @8
 ```
 
-Then the weight would be lower - 60%. You can specify the weight explicitly, as a percentage of 1RM, like this:
+it'll check in the RPE table that for 12 reps at @8 RPE you probably should use 60% of 1RM, so it'll set the weight to 60% of 1RM under the hood. @10 RPE means going til failure - for 12 reps that'd be 65% of 1RM.
+
+You can specify the weight explicitly, as a percentage of 1RM, like this:
 
 ```liftoscript
 Bench Press / 3x12 80%
@@ -112,6 +116,42 @@ If you want the app to ask for the weight but don't want to specify an explicit 
 
 ```liftoscript
 Bench Press / 3x8 @8 ?+
+```
+
+### Set timers (active timers) and circuits
+
+Besides the rest timer (a bare `90s`), you can specify an **active set timer** - how long the set itself lasts (a plank, a timed cardio interval, etc). The syntax is `setTimer|restTimer`:
+
+```liftoscript
+Plank / 3x1 60s|30s
+```
+
+That's 3 sets of plank, holding each for 60s, then resting 30s. The `|` is what distinguishes a set timer from a plain rest timer - a bare `90s` is still just the rest timer (backwards compatible).
+
+Use `?` on the rest side to keep the global default rest timer and only set the active timer:
+
+```liftoscript
+Plank / 3x1 60s|?
+```
+
+Add `+` after the set timer to make it count up past the threshold instead of stopping automatically - you stop it manually, and the elapsed time is recorded. This is the AMRAP equivalent for timers (e.g. "hold the plank as long as you can"):
+
+```liftoscript
+Plank / 2x1 30s|60s, 1x1 30s+|60s
+```
+
+The target and the recorded set timer are available in `progress` and `update` blocks as the `setTime` and `completedSetTime` arrays (e.g. `setTime[1] += 5`, or `setTime[1] = completedSetTime[1] + 5`).
+
+On a unilateral exercise the clock runs once per side, and `completedSetTime[n]` is the right side. The left side is `completedSetTimeLeft[n]`, matching how `completedReps` and `completedRepsLeft` already split.
+
+There's also an `auto` keyword - when present, the workout automatically advances to the next set after the rest timer ends. Combined with set timers, this lets you build circuits like **EMOM** or **Tabata**:
+
+```liftoscript
+// EMOM - 5 rounds, 5 reps, 1-minute window
+Power Clean / 5x5 135lb 60s|0s auto
+
+// Tabata - 8 rounds of 20s work / 10s rest, record reps
+Squat, Bodyweight / 8x1+ 20s|10s auto
 ```
 
 An example workout may look something like this:
@@ -241,14 +281,43 @@ By default, it will add some warmups, but if you want to change that, you can us
 Squat / 5x5 / warmup: 1x5 45lb, 1x5 135lb, 1x3 80%
 ```
 
-Syntax is very similar to the regular sets x reps, but you cannot specify timer and RPE there. Also, percentages are not
-1RM percentages, but percentages of the weight of the first set. 
+Syntax is very similar to the regular sets x reps. Percentages are not 1RM percentages, but percentages of the weight of the first working set. `0%` means the empty bar. You can't specify RPE there.
+
+You can give each warmup set its own rest time. A warmup set without one uses the warmup rest timer from Settings:
+
+```liftoscript
+Squat / 5x5 / warmup: 1x5 50% 30s, 1x3 80% 90s
+```
 
 If you don't want warmups at all, you can specify `warmup: none`:
 
 ```liftoscript
 Squat / 5x5 / warmup: none
 ```
+
+If an exercise has no `warmup:` anywhere in the program, it uses the default warmups you set for that exercise on its Exercise Stats screen, or the built-in ones. On that screen each default warmup set can have a "Skip if ≤" weight. The set is skipped when the first working set weighs that much or less, the way the built-in warmups skip the light sets on light days. A program's `warmup:` has no such limit.
+
+#### Warmups in different weeks and days
+
+A `warmup:` applies to later weeks too, the same way descriptions do. An instance without its own `warmup:` takes the warmups of the same exercise on the same day in the nearest earlier week:
+
+```liftoscript
+# Week 1
+## Day 1
+Squat / 3x5 / 200lb / warmup: 1x5 50%, 1x3 80%
+
+# Week 2
+## Day 1
+// Gets 1x5 50%, 1x3 80% from Week 1
+Squat / 3x5 / 210lb
+
+# Week 3
+## Day 1
+// A deload. Week 4 gets no warmups too, until a week sets them again
+Squat / 3x5 / 150lb / warmup: none
+```
+
+If no earlier week has a `warmup:` for that day, the exercise uses the first `warmup:` it has anywhere in the program. So if Week 1 has no `warmup:` and Week 3 has `warmup: none`, Week 1 gets no warmups either. To have warmups in Week 1, write them there.
 
 ### Supersets
 
@@ -355,7 +424,7 @@ Squat / 3x8 / progress: lp(5lb, 2)
 /// increase by 5lb after 2 successful attempts, and already had 1 successful attempt
 Squat / 3x8 / progress: lp(5lb, 2, 1)
 
-/// increase by 5lb after 1 successful attempt, and decrease by 10lb after 3 unsuccessful
+/// increase by 5lb after 2 successful attempt, and decrease by 10lb after 3 unsuccessful
 Squat / 3x8 / progress: lp(5lb, 2, 1, 10lb, 3)
 
 /// You can also use percentages for increase (instead of absolute values)
@@ -711,7 +780,10 @@ This is the list of available variables you can get values from in your `progres
 - `completedRepsLeft[n]` - number of completed reps for the left side for unilateral exercises for an N set.
 - `RPE[n]` - if exercise has RPE - the RPE expression that's required for an N set.
 - `completedRPE[n]` - if exercise has RPE, and the set is marked as Log RPE - RPE that user entered for an N set.
-- `timers[n]` - if the exercise sets have explicit timer set up - value of that timer
+- `timers[n]` - if the exercise sets have explicit rest timer set up - value of that timer
+- `setTime[n]` - if the exercise sets have an active set timer (`60s|30s`) - the target value of that timer
+- `completedSetTime[n]` - the actual recorded duration of the set timer for an N set (the right side, on a unilateral exercise)
+- `completedSetTimeLeft[n]` - the recorded duration of the left side, on a unilateral exercise
 - `rm1` - 1 Rep Max of a current exercise. You can set it in the Exercise Stats section (if you tap on exercise name on the workout screen)
 - `bodyweight` - user's current bodyweight.
 - `day` - current day number, starting from 1.
@@ -721,6 +793,7 @@ This is the list of available variables you can get values from in your `progres
 - `numberOfSets` or `ns` - how many sets were in the exercise (could be changed by adding/removing sets during workout).
 - `completedNumberOfSets` - how many sets are completed (by a checkmark).
 - `setVariationIndex` - current set variation index (see below about set variations)
+- `exerciseVariationIndex` - current exercise variation index (see below about exercise variations)
 - `descriptionIndex` - current description index
 - `amraps[n]` - whether to mark the set AMRAP, `1` for AMRAP, `0` for not AMRAP
 - `logrpes[n]` - whether to ask user what was the actual RPE, `1` to ask, `0` to not ask
@@ -735,6 +808,7 @@ The weights/reps/RPE and timers:
 - `minReps`
 - `RPE`
 - `timers`
+- `setTime`
 - `amraps`
 - `logrpes`
 - `askweights`
@@ -929,6 +1003,9 @@ So, the list of variables you can get values from is pretty much the same:
 - `RPE`
 - `completedRPE`
 - `timers`
+- `setTime`
+- `completedSetTime`
+- `completedSetTimeLeft`
 - `rm1`
 - `bodyweight`
 - `day`
@@ -938,6 +1015,7 @@ So, the list of variables you can get values from is pretty much the same:
 - `numberOfSets`
 - `completedNumberOfSets`
 - `setVariationIndex`
+- `exerciseVariationIndex`
 - `descriptionIndex`
 - `amraps`
 - `logrpes`
@@ -951,6 +1029,7 @@ But assigning new values is only allowed to the following:
 - `minReps`
 - `RPE`
 - `timers`
+- `setTime`
 - `numberOfSets`
 - `amraps`
 - `logrpes`
@@ -958,6 +1037,18 @@ But assigning new values is only allowed to the following:
 
 So, to change the 2nd set, you do `weights[2] = 60lb`, and to change all sets, you do `weights = 50lb`.
 You **cannot** change the sets that already completed, if you try that, it'd be ignored.
+
+There is one exception. `timers[setIndex]` changes the rest timer of the set you just tapped. The script runs before the rest timer starts, so the new value is used for the rest right after that set. For example, add a minute of rest for every rep you missed:
+
+```
+Bicep Curl / 3x5 30lb 180s / update: custom() {~
+  if (setIndex > 0) {
+    timers[setIndex] = 180 + 60 * (reps[setIndex] - completedReps[setIndex])
+  }
+~}
+```
+
+Use `=` with the full value here, not `+=`. If you untap the set and tap it again, the script runs again, and `+=` would add the extra rest twice.
 
 You cannot change other set variations, weeks or days, so syntax like `weights[1:2:3:4]` is not allowed, you can only do `weights` or `weights[1]`.
 
@@ -1097,6 +1188,34 @@ Squat / 5x3 / ! 6x2 / 10x1 / progress: custom() {~
 Note the exclamation mark `!` at `6x2` - that means that this is the current set variation. Putting that exclamation mark in front of a set variation makes it currently selected.
 
 So, to define the set variations you just list them separated by `/`, and then use the `setVariationIndex` in the script to define the logic when to choose which set variation. And the app tracks which one is the current one by the `!` character.
+
+### Exercise Variations
+
+While set variations let you switch between different **sets x reps schemes**, exercise variations let you switch between different **exercises** (movements) within the same program exercise. This is useful for **progression ladders** - for example, the r/bodyweightfitness Recommended Routine, where you graduate from an easier movement to a harder one once you can do enough reps.
+
+To define exercise variations, list the exercises separated by `|` in the exercise name section:
+
+```liftoscript
+Split Squat | Bulgarian Split Squat | Pistol Squat / 3x8 / progress: custom() {~
+  if (completedReps >= reps) {
+    exerciseVariationIndex += 1
+  }
+~}
+```
+
+There, once you hit the target reps, `exerciseVariationIndex` increments, which switches the current exercise from `Split Squat` to `Bulgarian Split Squat`, and then to `Pistol Squat`. The current variation is marked with a `!` (same convention as set variations), and the app moves the `!` as `exerciseVariationIndex` changes:
+
+```liftoscript
+Split Squat | ! Bulgarian Split Squat | Pistol Squat / 3x8 / progress: custom() {~
+```
+
+The first variation is the current one by default, so you don't need to put a `!` on it. `exerciseVariationIndex` is 1-based and wraps around (assigning past the last variation goes back to the first).
+
+A few important notes:
+
+- The **sets, reps, weights, and progress logic are shared** by all variations - only the movement itself changes. If you need a different set scheme per movement, combine this with set variations. Note that `%` and RPE weights resolve against the **current** variation's own 1RM, so the same `75%` gives a movement-appropriate load on each rung.
+- An exercise with multiple variations **cannot be used as a reuse target** (e.g. `...Squat`). If you need to share sets/progress from a laddered exercise, move them into a `used: none` template and reuse that instead. A multi-variation exercise can still be a reuse **consumer**.
+- The label is taken from the first variation only.
 
 ### Advanced Descriptions
 
@@ -1269,7 +1388,10 @@ You cannot assign values to them, but you can use their values. They are:
 - `completedRepsLeft[n]` - number of completed reps for a left side for unilateral exercises for an N set.
 - `RPE[n]` - if exercise has RPE - the RPE expression that's required for an N set.
 - `completedRPE[n]` - if exercise has RPE, and the set is marked as Log RPE - RPE that user entered for an N set.
-- `timers[n]` - if the exercise sets have explicit timer set up - value of that timer.
+- `timers[n]` - if the exercise sets have explicit rest timer set up - value of that timer.
+- `setTime[n]` - if the exercise sets have an active set timer (`60s|30s`) - the target value of that timer.
+- `completedSetTime[n]` - the actual recorded duration of the set timer for an N set (the right side, on a unilateral exercise).
+- `completedSetTimeLeft[n]` - the recorded duration of the left side, on a unilateral exercise.
 - `rm1` - 1 Rep Max of a current exercise. You can set it in the Exercise Stats section (if you tap on exercise name on the workout screen)
 - `bodyweight` - user's current bodyweight.
 - `day` - current day number, starting from 1.
@@ -1279,6 +1401,7 @@ You cannot assign values to them, but you can use their values. They are:
 - `numberOfSets` or `ns` - how many sets were in the exercise.
 - `completedNumberOfSets` - how many sets are completed (by a checkmark).
 - `setVariationIndex` - current set variation index (see below about set variations)
+- `exerciseVariationIndex` - current exercise variation index (see below about exercise variations)
 - `descriptionIndex` - current description index
 - `amraps[n]` - whether the set is AMRAP, `1` for AMRAP, `0` for not AMRAP
 - `logrpes[n]` - whether to ask user what was the actual RPE, `1` to ask, `0` to not ask
@@ -1298,12 +1421,14 @@ You assign new values to them.
 - `reps[week:day:setvariation:set]` - number of reps for a set.
 - `minReps[week:day:setvariation:set]` - minimum reps for a set (for rep ranges).
 - `RPE[week:day:setvariation:set]` - RPE that's required for a set.
-- `timers[week:day:setvariation:set]` - timer that's assigned for a set.
+- `timers[week:day:setvariation:set]` - rest timer that's assigned for a set.
+- `setTime[week:day:setvariation:set]` - active set timer that's assigned for a set.
 - `amraps[week:day:setvariation:set]` - whether to mark the set AMRAP, `1` for AMRAP, `0` for not AMRAP
 - `logrpes[week:day:setvariation:set]` - whether to ask user what was the actual RPE, `1` to ask, `0` to not ask
 - `askweights[week:day:setvariation:set]` - whether to ask user what was the actual weight, `1` to ask, `0` to not ask
 - `rm1` - 1 Rep Max of a current exercise.
 - `setVariationIndex` - index of the current set variation
+- `exerciseVariationIndex` - index of the current exercise variation
 - `descriptionIndex` - index of the current description
 - `numberOfSets[week:day:setvariation]` - number of sets for the exercise in this workout
 
@@ -1313,7 +1438,8 @@ You assign new values to them.
 - `reps[set]` - number of reps for a set.
 - `minReps[set]` - minimum reps for a set (for rep ranges).
 - `RPE[set]` - RPE that's required for a set.
-- `timers[set]` - timer that's assigned for a set.
+- `timers[set]` - rest timer that's assigned for a set.
+- `setTime[set]` - active set timer that's assigned for a set.
 - `rm1` - 1 Rep Max of a current exercise.
 - `numberOfSets` - number of sets for the exercise in this workout
 - `amraps[set]` - whether to mark the set AMRAP, `1` for AMRAP, `0` for not AMRAP

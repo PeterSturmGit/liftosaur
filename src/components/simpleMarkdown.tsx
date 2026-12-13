@@ -9,11 +9,19 @@ import { IconDiscord } from "./icons/iconDiscord";
 import { IconDoc } from "./icons/iconDoc";
 import { IconSwap } from "./icons/iconSwap";
 import { IconHelp } from "./icons/iconHelp";
+import { IconEdit2 } from "./icons/iconEdit2";
+import { IconPreview } from "./icons/iconPreview";
+import { IconReorder } from "./icons/iconReorder";
+import { IconUiMode } from "./icons/iconUiMode";
+import { IconDayTextMode } from "./icons/iconDayTextMode";
+import { IconFullTextMode } from "./icons/iconFullTextMode";
 import { PlannerCodeBlock } from "../pages/planner/components/plannerCodeBlock";
+import { LiftographCodeBlock } from "./liftographCodeBlock";
+import { MarkdownImage } from "./markdownImage";
 
 const md = new MarkdownIt({ html: false, linkify: true });
 
-const ICON_RE = /::icon-(discord|doc|swap|help)::/g;
+const ICON_RE = /::icon-(discord|doc|swap|help|edit2|preview|reorder|ui-mode|day-text-mode|full-text-mode)::/g;
 
 interface IProps {
   value: string;
@@ -39,12 +47,18 @@ function renderBlocks(tokens: Token[], start: number, end: number, depth = 0): I
   while (i < end) {
     const token = tokens[i];
     if (token.type === "paragraph_open") {
-      const inline = tokens[i + 1];
-      elements.push(
-        <Text key={i} className="mb-2 text-sm">
-          {inline?.children ? renderInline(inline.children) : null}
-        </Text>
-      );
+      const runs = splitInlineRuns(tokens[i + 1]?.children || []);
+      runs.forEach((run, r) => {
+        elements.push(
+          run.kind === "image" ? (
+            <MarkdownImage key={`${i}-${r}`} src={run.src} alt={run.alt} />
+          ) : (
+            <Text key={`${i}-${r}`} className="mb-2 text-sm">
+              {renderInline(run.tokens)}
+            </Text>
+          )
+        );
+      });
       i += 3;
     } else if (token.type === "heading_open") {
       const level = parseInt(token.tag.replace("h", ""), 10);
@@ -68,10 +82,17 @@ function renderBlocks(tokens: Token[], start: number, end: number, depth = 0): I
       );
       i = listEnd + 1;
     } else if (token.type === "fence" || token.type === "code_block") {
-      if (token.info && token.info.trim() === "liftoscript") {
+      const lang = token.info?.trim();
+      if (lang === "liftoscript") {
         elements.push(
           <ScrollView key={i} horizontal className="mb-2" showsHorizontalScrollIndicator={false}>
             <PlannerCodeBlock className="text-sm" script={token.content.replace(/\n+$/, "")} />
+          </ScrollView>
+        );
+      } else if (lang === "liftograph") {
+        elements.push(
+          <ScrollView key={i} horizontal className="mb-2" showsHorizontalScrollIndicator={false}>
+            <LiftographCodeBlock className="text-sm" text={token.content.replace(/\n+$/, "")} />
           </ScrollView>
         );
       } else {
@@ -90,6 +111,47 @@ function renderBlocks(tokens: Token[], start: number, end: number, depth = 0): I
     }
   }
   return { elements, next: i };
+}
+
+type IInlineRun = { kind: "text"; tokens: Token[] } | { kind: "image"; src: string; alt: string };
+
+function isBlankInline(token: Token): boolean {
+  return token.type === "softbreak" || token.type === "hardbreak" || (token.type === "text" && !token.content.trim());
+}
+
+function trimBlankInline(tokens: Token[]): Token[] {
+  let start = 0;
+  let end = tokens.length;
+  while (start < end && isBlankInline(tokens[start])) {
+    start += 1;
+  }
+  while (end > start && isBlankInline(tokens[end - 1])) {
+    end -= 1;
+  }
+  return tokens.slice(start, end);
+}
+
+function splitInlineRuns(tokens: Token[]): IInlineRun[] {
+  const runs: IInlineRun[] = [];
+  let pending: Token[] = [];
+  const flushText = (): void => {
+    const trimmed = trimBlankInline(pending);
+    if (trimmed.length > 0) {
+      runs.push({ kind: "text", tokens: trimmed });
+    }
+    pending = [];
+  };
+  for (const token of tokens) {
+    const src = token.type === "image" ? token.attrGet("src") : null;
+    if (src) {
+      flushText();
+      runs.push({ kind: "image", src: src.replace(/^[a-z]+:/i, (scheme) => scheme.toLowerCase()), alt: token.content });
+    } else {
+      pending.push(token);
+    }
+  }
+  flushText();
+  return runs;
 }
 
 function renderListItems(tokens: Token[], start: number, end: number, ordered: boolean, depth: number): JSX.Element[] {
@@ -231,6 +293,20 @@ function renderIcon(name: string, key: string): JSX.Element {
       return <IconSwap key={key} size={size} className={className} />;
     case "help":
       return <IconHelp key={key} size={size} className={className} />;
+    case "edit2":
+      return <IconEdit2 key={key} size={size} className={className} />;
+    case "preview":
+      return <IconPreview key={key} size={size} className={className} />;
+    // The editor's four mode buttons, named after the mode rather than after the drawing, so an
+    // entry pointing at one still points at it after the icon is redrawn.
+    case "reorder":
+      return <IconReorder key={key} size={size} className={className} />;
+    case "ui-mode":
+      return <IconUiMode key={key} size={size} className={className} />;
+    case "day-text-mode":
+      return <IconDayTextMode key={key} size={size} className={className} />;
+    case "full-text-mode":
+      return <IconFullTextMode key={key} size={size} className={className} />;
     default:
       return <Text key={key}>{`::icon-${name}::`}</Text>;
   }

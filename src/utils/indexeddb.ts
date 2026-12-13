@@ -1,15 +1,12 @@
-import { NativeStorage } from "./nativeStorage";
 import { lg } from "./posthog";
 
 type ITransactionMode = "readonly" | "readwrite";
 
-export let nativeStorage: NativeStorage | undefined;
-
-async function withTransaction<T>(
+function runTransaction<T>(
   mode: ITransactionMode,
   operation: (objectStore: IDBObjectStore) => IDBRequest<T>
-): Promise<T | undefined> {
-  const promise = new Promise<T>(async (resolve, reject) => {
+): Promise<T> {
+  return new Promise<T>(async (resolve, reject) => {
     const db = await IndexedDBUtils_initialize();
     if (db == null) {
       lg("ls-indexeddb-empty");
@@ -54,42 +51,35 @@ async function withTransaction<T>(
       reject(error || new Error("IndexedDB transaction aborted"));
     });
   });
-  try {
-    const result = await promise;
-    return result;
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  } catch (e: any) {
-    const errorDetails = {
-      name: e?.name,
-      message: e?.message,
-      stack: e?.stack,
-    };
-    lg("ls-indexeddb-error", { json: JSON.stringify(e), details: JSON.stringify(errorDetails) });
-    console.error("IndexedDB error:", e);
-    return undefined;
-  }
 }
 
-async function withNative<T>(operation: () => T): Promise<T | undefined> {
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function logIndexedDBError(e: any): void {
+  const errorDetails = {
+    name: e?.name,
+    message: e?.message,
+    stack: e?.stack,
+  };
+  lg("ls-indexeddb-error", { json: JSON.stringify(e), details: JSON.stringify(errorDetails) });
+  console.error("IndexedDB error:", e);
+}
+
+async function withTransaction<T>(
+  mode: ITransactionMode,
+  operation: (objectStore: IDBObjectStore) => IDBRequest<T>
+): Promise<T | undefined> {
   try {
-    return await operation();
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  } catch (e: any) {
-    lg("ls-native-storage-error", { json: JSON.stringify(e) });
-    console.error("Native Storage error:", e);
+    return await runTransaction(mode, operation);
+  } catch (e) {
+    logIndexedDBError(e);
     return undefined;
   }
 }
 
 export function IndexedDBUtils_initializeForSafari(): Promise<void> {
   return new Promise((resolve) => {
-    if (nativeStorage == null && NativeStorage.isAvailable()) {
-      nativeStorage = new NativeStorage();
-    }
     if (!window.indexedDB) {
-      if (!NativeStorage.isAvailable()) {
-        window.location.reload();
-      }
+      window.location.reload();
       resolve();
       return;
     }
@@ -114,17 +104,9 @@ export function IndexedDBUtils_initializeForSafari(): Promise<void> {
 
 export function IndexedDBUtils_initialize(): Promise<IDBDatabase | undefined> {
   return new Promise((resolve, reject) => {
-    if (nativeStorage == null && NativeStorage.isAvailable()) {
-      nativeStorage = new NativeStorage();
-    }
-
     if (!window.indexedDB) {
-      if (!NativeStorage.isAvailable()) {
-        window.location.reload();
-        reject(new Error("IndexedDB is not available"));
-      } else {
-        resolve(undefined);
-      }
+      window.location.reload();
+      reject(new Error("IndexedDB is not available"));
       return;
     }
     const connection = window.indexedDB.open("keyval-store");
@@ -146,15 +128,10 @@ export function IndexedDBUtils_initialize(): Promise<IDBDatabase | undefined> {
 }
 
 export async function IndexedDBUtils_getAllKeys(): Promise<string[]> {
-  let result: string[] | undefined = undefined;
-  if (nativeStorage != null) {
-    result = await nativeStorage.getAllKeys();
-  } else {
-    result = await withTransaction("readonly", (objectStore) => {
-      const keys = objectStore.getAllKeys();
-      return keys as IDBRequest<string[]>;
-    });
-  }
+  const result = await withTransaction("readonly", (objectStore) => {
+    const keys = objectStore.getAllKeys();
+    return keys as IDBRequest<string[]>;
+  });
   if (result != null) {
     return result;
   } else {
@@ -163,51 +140,47 @@ export async function IndexedDBUtils_getAllKeys(): Promise<string[]> {
 }
 
 export async function IndexedDBUtils_get(key: string): Promise<unknown> {
-  let result: unknown = undefined;
   const userid =
     typeof window !== "undefined"
       ? (window.tempUserId ?? (key.startsWith("liftosaur_") ? key.replace("liftosaur_", "") : undefined))
       : undefined;
-  if (nativeStorage != null) {
-    result = await withNative(() => nativeStorage?.get(key));
-    if (result == null) {
-      lg("ls-native-fallback-get", { key }, undefined, userid);
-      const nativeResult = result;
-      result = await withTransaction("readonly", (objectStore) => objectStore.getAll(key)).then(
-        (results: unknown[] | undefined) => {
-          return results?.[0];
-        }
-      );
-      if (nativeResult !== result) {
-        lg("ls-native-fallback-discrepancy", { key }, undefined, userid);
-      }
-    } else {
-      lg("ls-native-get", { key }, undefined, userid);
+  const result = await withTransaction("readonly", (objectStore) => objectStore.getAll(key)).then(
+    (results: unknown[] | undefined) => {
+      return results?.[0];
     }
-    return result;
-  } else {
-    result = await withTransaction("readonly", (objectStore) => objectStore.getAll(key)).then(
-      (results: unknown[] | undefined) => {
-        return results?.[0];
-      }
-    );
-    lg("ls-indexeddb-get", { key }, undefined, userid);
-  }
+  );
+  lg("ls-indexeddb-get", { key }, undefined, userid);
   return result;
 }
 
 export async function IndexedDBUtils_remove(key: string): Promise<void> {
-  await Promise.all([
-    withTransaction("readwrite", (objectStore) => objectStore.delete(key)),
-    withNative(() => nativeStorage?.delete(key)),
-  ]);
+  await withTransaction("readwrite", (objectStore) => objectStore.delete(key));
 }
 
 export async function IndexedDBUtils_set(key: string, value?: string): Promise<void> {
-  await Promise.all([
-    withTransaction("readwrite", (objectStore) => {
-      return objectStore.put(value, key);
-    }),
-    withNative(() => nativeStorage?.set(key, value)),
-  ]);
+  await withTransaction("readwrite", (objectStore) => {
+    return objectStore.put(value, key);
+  });
+}
+
+// Unlike IndexedDBUtils_set, REJECTS on transaction failure (e.g. quota abort): the
+// persistence layer's reference-diff cache must only record refs after a confirmed write,
+// otherwise a silently failed shard write would be skipped as "unchanged" forever.
+export async function IndexedDBUtils_setMany(pairs: Array<[string, string | undefined]>): Promise<void> {
+  if (pairs.length === 0) {
+    return;
+  }
+  try {
+    // Single transaction so concurrent tabs always observe a consistent set of shards
+    await runTransaction("readwrite", (objectStore) => {
+      let lastRequest: IDBRequest | undefined;
+      for (const [key, value] of pairs) {
+        lastRequest = value != null ? objectStore.put(value, key) : objectStore.delete(key);
+      }
+      return lastRequest!;
+    });
+  } catch (e) {
+    logIndexedDBError(e);
+    throw e;
+  }
 }

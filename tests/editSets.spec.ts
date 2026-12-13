@@ -2,7 +2,6 @@ import { test, expect } from "@playwright/test";
 import {
   startpage,
   PlaywrightUtils_typeKeyboard,
-  PlaywrightUtils_swipeLeft,
   PlaywrightUtils_selectBuiltin,
   PlaywrightUtils_disableTours,
 } from "./playwrightUtils";
@@ -10,7 +9,7 @@ import {
 test("edits sets properly", async ({ page }) => {
   page.on("dialog", (dialog) => dialog.accept());
   await page.goto(startpage + "?skipintro=1");
-  PlaywrightUtils_disableTours(page);
+  await PlaywrightUtils_disableTours(page);
   await PlaywrightUtils_selectBuiltin(page);
   await page.locator("button:has-text('Basic Beginner Routine')").click();
   await page.getByTestId("clone-program").click();
@@ -43,8 +42,9 @@ test("edits sets properly", async ({ page }) => {
     "200"
   );
 
-  await PlaywrightUtils_swipeLeft(page, page.getByTestId("entry-bench-press").getByTestId("workout-set-target").nth(2));
-  await page.getByTestId("entry-bench-press").getByTestId("delete-set").nth(2).click();
+  await page.getByTestId("entry-bench-press").getByTestId("workout-set-target").nth(2).click();
+  await page.getByTestId("entry-bench-press").getByTestId("set-options").click();
+  await page.getByTestId("delete-set").click();
 
   await PlaywrightUtils_typeKeyboard(
     page,
@@ -61,8 +61,8 @@ test("edits sets properly", async ({ page }) => {
 
   await expect(page.getByTestId("entry-bench-press").getByTestId("set-nonstarted")).toHaveCount(2);
   await expect(page.getByTestId("entry-bench-press").getByTestId("set-amrap-nonstarted")).toHaveCount(2);
-  await expect(page.getByTestId("entry-bench-press").getByTestId("input-set-reps-field").nth(0)).toHaveText("10");
-  await expect(page.getByTestId("entry-bench-press").getByTestId("input-set-weight-field").nth(0)).toHaveText("100");
+  await expect(page.getByTestId("entry-bench-press").getByTestId("input-set-reps-field").nth(0)).toHaveText("10reps");
+  await expect(page.getByTestId("entry-bench-press").getByTestId("input-set-weight-field").nth(0)).toHaveText("100lb");
 
   await expect(page.getByTestId("entry-bench-press").getByTestId("input-set-reps-field").nth(1)).toHaveText("8");
   await expect(page.getByTestId("entry-bench-press").getByTestId("input-set-weight-field").nth(1)).toHaveText("80");

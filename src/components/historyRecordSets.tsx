@@ -10,10 +10,34 @@ import { IHistoryEntryPersonalRecords } from "../models/history";
 import { StyledText, StyledText_remToPx } from "../utils/styledText";
 import { useRem } from "../utils/useRem";
 import { Tailwind_semantic, Tailwind_colors } from "../utils/tailwindConfig";
+import { TimeUtils_formatMMSS } from "../utils/time";
+
+function addRecordedDuration(
+  builder: StyledText,
+  seconds: number,
+  timerColor: string,
+  xs: number,
+  testID: string
+): void {
+  if (seconds < 60) {
+    builder.add(`${seconds}`, { fontWeight: "600", color: timerColor }, testID);
+    builder.add("s", { fontSize: xs, color: timerColor });
+  } else {
+    builder.add(TimeUtils_formatMMSS(seconds * 1000), { fontWeight: "600", color: timerColor }, testID);
+  }
+}
 
 function isSameDisplaySet(a: IDisplaySet, b: IDisplaySet): boolean {
   return (
-    a.reps === b.reps && a.weight === b.weight && a.rpe === b.rpe && a.askWeight === b.askWeight && a.timer === b.timer
+    a.reps === b.reps &&
+    a.weight === b.weight &&
+    a.rpe === b.rpe &&
+    a.askWeight === b.askWeight &&
+    a.timer === b.timer &&
+    a.setTimer === b.setTimer &&
+    a.setTimerLeft === b.setTimerLeft &&
+    a.isOverflowSetTimer === b.isOverflowSetTimer &&
+    a.auto === b.auto
   );
 }
 
@@ -95,6 +119,7 @@ export const HistoryRecordSet = memo(function HistoryRecordSet(props: IHistoryRe
         : sem.text.error;
   const rpeColor = isNext ? secondary : set.isRpeFailed ? sem.text.error : sem.text.success;
   const timerColor = isNext ? secondary : purple;
+  const autoColor = isNext ? secondary : sem.syntax.auto;
   const dataCy = isNext
     ? "history-entry-sets-next"
     : set.isCompleted
@@ -123,10 +148,36 @@ export const HistoryRecordSet = memo(function HistoryRecordSet(props: IHistoryRe
     builder.add(" @", { fontSize: xs, color: rpeColor });
     builder.add(`${set.rpe}`, { color: rpeColor }, "history-entry-rpe");
   }
-  if (set.timer != null) {
+  if (isNext && set.setTimer != null) {
+    builder.add(" ");
+    builder.add(`${set.setTimer}`, { fontWeight: "600", color: timerColor }, "history-entry-set-timer");
+    builder.add("s", { fontSize: xs, color: timerColor });
+    builder.add(`${set.isOverflowSetTimer ? "+" : ""}|`, { fontWeight: "600", color: timerColor });
+    if (set.timer != null) {
+      builder.add(`${set.timer}`, { fontWeight: "600", color: timerColor }, "history-entry-timer");
+      builder.add("s", { fontSize: xs, color: timerColor });
+    } else {
+      builder.add("?", { fontWeight: "600", color: timerColor });
+    }
+  } else if (!isNext && (set.setTimer != null || set.setTimerLeft != null)) {
+    builder.add(" ");
+    if (set.setTimerLeft != null) {
+      addRecordedDuration(builder, set.setTimerLeft, timerColor, xs, "history-entry-set-timer-left");
+      builder.add("/", { fontWeight: "600", color: timerColor });
+      if (set.setTimer == null) {
+        builder.add("-", { fontWeight: "600", color: timerColor }, "history-entry-set-timer");
+      }
+    }
+    if (set.setTimer != null) {
+      addRecordedDuration(builder, set.setTimer, timerColor, xs, "history-entry-set-timer");
+    }
+  } else if (set.timer != null) {
     builder.add(" ");
     builder.add(`${set.timer}`, { color: timerColor }, "history-entry-timer");
     builder.add("s", { fontSize: xs, color: timerColor });
+  }
+  if (set.auto) {
+    builder.add(" auto", { color: autoColor }, "history-entry-auto");
   }
   const built = builder.build();
 
@@ -134,8 +185,8 @@ export const HistoryRecordSet = memo(function HistoryRecordSet(props: IHistoryRe
     <View className="flex-row items-center" data-testid={dataCy} testID={dataCy}>
       {props.showPrDetails && isPr && (
         <View className="flex-row items-center mr-2">
-          <Text className="text-xs font-semibold leading-6 text-yellow-600">{prTypes.join(", ")} </Text>
-          <Text className="text-sm leading-6">{"\u{1F3C6}"}</Text>
+          <Text className="text-xs font-semibold leading-scaled-6 text-yellow-600">{prTypes.join(", ")} </Text>
+          <Text className="text-sm leading-scaled-6">{"\u{1F3C6}"}</Text>
         </View>
       )}
       <FastText

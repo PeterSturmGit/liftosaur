@@ -10,6 +10,7 @@ import {
   Thunk_exportProgramsToText,
 } from "../ducks/thunks";
 import { MenuItemEditable } from "./menuItemEditable";
+import { Rm1Formula_fromSettings, Rm1Formula_name } from "../models/rm1Formula";
 import { lb } from "lens-shmens";
 import { InternalLink } from "../internalLink";
 import { IUser } from "../models/user";
@@ -23,24 +24,17 @@ import { useNavOptions } from "../navigation/useNavOptions";
 import { GroupHeader } from "./groupHeader";
 import { StringUtils_truncate } from "../utils/string";
 import { IconDiscord } from "./icons/iconDiscord";
-import {
-  SendMessage_isIos,
-  SendMessage_iosAppVersion,
-  SendMessage_isAndroid,
-  SendMessage_androidAppVersion,
-  SendMessage_toIos,
-  SendMessage_toAndroid,
-} from "../utils/sendMessage";
 import { IconSpeaker } from "./icons/iconSpeaker";
 import { ImporterLiftosaurCsv } from "./importerLiftosaurCsv";
 import { navigateToModal } from "../navigation/navigationService";
-import { Subscriptions_hasSubscription } from "../utils/subscriptions";
 import { HealthSync_eligibleForAppleHealth, HealthSync_eligibleForGoogleHealth } from "../lib/healthSync";
 import { INavCommon } from "../models/state";
 import { Stats_getCurrentBodyweight, Stats_getCurrentBodyfat } from "../models/stats";
 import { Weight_print } from "../models/weight";
-import { Settings_getTheme, Settings_applyTheme } from "../models/settings";
+import { Settings_getTextSize, TEXT_SIZE_MIN, TEXT_SIZE_MAX, TEXT_SIZE_STEP } from "../models/settings";
 import { TextSize_apply } from "../utils/textSize";
+import { useOsFontScale } from "../utils/fontScale";
+import { LinkButton } from "./linkButton";
 import { Features_isEnabled } from "../utils/features";
 import { Slider } from "./primitives/slider";
 import { usePerfRenderCount } from "../utils/usePerfRenderCount";
@@ -58,23 +52,18 @@ interface IProps {
 }
 
 function openExternal(url: string): void {
-  if (SendMessage_isIos()) {
-    SendMessage_toIos({ type: "openUrl", url });
-  } else if (SendMessage_isAndroid()) {
-    SendMessage_toAndroid({ type: "openUrl", url });
-  } else {
-    Linking.openURL(url).catch(() => undefined);
-  }
+  Linking.openURL(url).catch(() => undefined);
 }
 
 function ScreenSettingsInner(props: IProps): JSX.Element {
   usePerfRenderCount("ScreenSettings");
   const [isCopied, setIsCopied] = useState<boolean>(false);
+  const osFontScale = useOsFontScale();
   // This screen reads settings via `untrack`, so it doesn't re-render when `theme` changes.
-  // Track the toggle locally so the switch reflects the tap instead of snapping back.
-  const [theme, setTheme] = useState<"dark" | "light">(Settings_getTheme(props.settings));
+  // Track the choice locally so the select shows the tap instead of snapping back.
+  const [theme, setTheme] = useState<"dark" | "light" | undefined>(props.settings.theme);
   useEffect(() => {
-    setTheme(Settings_getTheme(props.settings));
+    setTheme(props.settings.theme);
   }, [props.settings]);
   const currentBodyweight = Stats_getCurrentBodyweight(props.stats);
   const currentBodyfat = Stats_getCurrentBodyfat(props.stats);
@@ -82,11 +71,20 @@ function ScreenSettingsInner(props: IProps): JSX.Element {
   useNavOptions({ navTitle: "Me", navHelpKey: "settings" });
 
   return (
-    <View className="px-4">
+    <View className="px-gutter">
       <MenuItem
         shouldShowRightArrow={true}
         name="Program"
-        value={props.currentProgramName}
+        value={
+          props.navCommon.unseenProgramEdits ? (
+            <View className="flex-row items-center gap-2">
+              <Text className="text-text-secondary">{props.currentProgramName}</Text>
+              <View testID="program-edits-dot" className="w-2 h-2 rounded-full bg-background-error" />
+            </View>
+          ) : (
+            props.currentProgramName
+          )
+        }
         onClick={() => {
           props.dispatch(Thunk_pushScreen("programs"));
         }}
@@ -175,6 +173,24 @@ function ScreenSettingsInner(props: IProps): JSX.Element {
       )}
 
       <MenuItem
+        name="Friends"
+        value={
+          props.navCommon.pendingFollowRequests ? (
+            <View
+              testID="friends-pending-badge"
+              className="items-center justify-center h-5 px-2 rounded-full min-w-5 bg-background-error"
+            >
+              <Text className="text-xs font-semibold text-text-alwayswhite">
+                {props.navCommon.pendingFollowRequests}
+              </Text>
+            </View>
+          ) : undefined
+        }
+        shouldShowRightArrow={true}
+        onClick={() => props.dispatch(Thunk_pushScreen("friends"))}
+      />
+
+      <MenuItem
         name="API Keys"
         shouldShowRightArrow={true}
         onClick={() => props.dispatch(Thunk_pushScreen("apiKeys"))}
@@ -202,6 +218,11 @@ function ScreenSettingsInner(props: IProps): JSX.Element {
         shouldShowRightArrow={true}
         onClick={() => props.dispatch(Thunk_pushScreen("measurements"))}
       />
+      <MenuItem
+        name="Sleep & Nutrition"
+        shouldShowRightArrow={true}
+        onClick={() => props.dispatch(Thunk_pushScreen("sleepNutrition"))}
+      />
 
       <GroupHeader name="Workout" topPadding={true} />
       <MenuItem
@@ -215,6 +236,17 @@ function ScreenSettingsInner(props: IProps): JSX.Element {
         shouldShowRightArrow={true}
       />
       <MenuItem name="Timers" onClick={() => props.dispatch(Thunk_pushScreen("timers"))} shouldShowRightArrow={true} />
+      <MenuItem
+        name="1RM Formula"
+        value={Rm1Formula_name(Rm1Formula_fromSettings(props.settings))}
+        onClick={() => props.dispatch(Thunk_pushScreen("rm1Formula"))}
+        shouldShowRightArrow={true}
+      />
+      <MenuItem
+        name="Notifications"
+        onClick={() => props.dispatch(Thunk_pushScreen("notifications"))}
+        shouldShowRightArrow={true}
+      />
       {props.settings.gyms.length > 1 && (
         <MenuItemEditable
           type="select"
@@ -297,10 +329,7 @@ function ScreenSettingsInner(props: IProps): JSX.Element {
           });
         }}
       />
-      {((SendMessage_isIos() && SendMessage_iosAppVersion() >= 6) ||
-        Platform.OS === "ios" ||
-        (SendMessage_isAndroid() && SendMessage_androidAppVersion() >= 13) ||
-        Platform.OS === "android") && (
+      {(Platform.OS === "ios" || Platform.OS === "android") && (
         <MenuItemEditable
           type="boolean"
           name="Always On Display"
@@ -316,10 +345,7 @@ function ScreenSettingsInner(props: IProps): JSX.Element {
           }}
         />
       )}
-      {((SendMessage_isIos() && SendMessage_iosAppVersion() >= 7) ||
-        Platform.OS === "ios" ||
-        (SendMessage_isAndroid() && SendMessage_androidAppVersion() >= 14) ||
-        Platform.OS === "android") && (
+      {(Platform.OS === "ios" || Platform.OS === "android") && (
         <View>
           <GroupHeader name="Sound" topPadding={true} />
           <MenuItemEditable
@@ -358,30 +384,6 @@ function ScreenSettingsInner(props: IProps): JSX.Element {
               </View>
             </View>
           </MenuItemWrapper>
-          {Subscriptions_hasSubscription(props.subscription) &&
-            ((SendMessage_isAndroid() && SendMessage_androidAppVersion() >= 17) || Platform.OS === "android") && (
-              <MenuItemEditable
-                type="boolean"
-                name="Ignore Do Not Disturb"
-                value={props.settings.ignoreDoNotDisturb ? "true" : "false"}
-                nextLine={
-                  <View className="mb-2" style={{ marginTop: -8 }}>
-                    <Text className="text-xs text-text-secondary">
-                      Push notification will make a sound even in Silent or Do Not Disturb mode
-                    </Text>
-                  </View>
-                }
-                onChange={(newValue) => {
-                  props.dispatch({
-                    type: "UpdateSettings",
-                    lensRecording: lb<ISettings>()
-                      .p("ignoreDoNotDisturb")
-                      .record(newValue === "true"),
-                    desc: "Toggle ignore DND",
-                  });
-                }}
-              />
-            )}
         </View>
       )}
       {(HealthSync_eligibleForAppleHealth() || HealthSync_eligibleForGoogleHealth()) && (
@@ -405,41 +407,68 @@ function ScreenSettingsInner(props: IProps): JSX.Element {
       )}
       <GroupHeader name="Appearance" topPadding={true} />
       <MenuItemWrapper name="text-size">
-        <View className="flex-row items-center py-2">
-          <View className="flex-row items-baseline mr-2">
-            <Text className="text-xs">A</Text>
-            <Text className="text-lg">A</Text>
+        <View className="py-2">
+          <View className="flex-row items-center">
+            <View className="flex-row items-baseline mr-2">
+              <Text className="text-xs">A</Text>
+              <Text className="text-lg">A</Text>
+            </View>
+            <View className="flex-row flex-1">
+              <Slider
+                value={Settings_getTextSize(props.settings, osFontScale)}
+                min={TEXT_SIZE_MIN}
+                max={TEXT_SIZE_MAX}
+                step={TEXT_SIZE_STEP}
+                onChange={(value) => {
+                  TextSize_apply(value);
+                  props.dispatch({
+                    type: "UpdateSettings",
+                    lensRecording: lb<ISettings>().p("textSize").record(value),
+                    desc: "Change text size",
+                  });
+                }}
+              />
+            </View>
           </View>
-          <View className="flex-row flex-1">
-            <Slider
-              value={props.settings.textSize ?? 16}
-              min={12}
-              max={20}
-              step={2}
-              onChange={(value) => {
-                TextSize_apply(value);
-                props.dispatch({
-                  type: "UpdateSettings",
-                  lensRecording: lb<ISettings>().p("textSize").record(value),
-                  desc: "Change text size",
-                });
-              }}
-            />
+          <View className="flex-row items-center justify-between mt-1">
+            <Text className="text-xs text-text-secondary">
+              {props.settings.textSize == null ? "Matching your device text size" : "Set in the app"}
+            </Text>
+            {props.settings.textSize != null && (
+              <LinkButton
+                name="text-size-reset"
+                className="text-xs font-normal"
+                onClick={() => {
+                  TextSize_apply(Settings_getTextSize({ ...props.settings, textSize: undefined }, osFontScale));
+                  props.dispatch({
+                    type: "UpdateSettings",
+                    lensRecording: lb<ISettings>().p("textSize").record(undefined),
+                    desc: "Follow device text size",
+                  });
+                }}
+              >
+                Use device size
+              </LinkButton>
+            )}
           </View>
         </View>
       </MenuItemWrapper>
       <MenuItemEditable
-        type="boolean"
-        name="Dark mode"
-        value={theme === "dark" ? "true" : "false"}
+        type="select"
+        name="Theme"
+        value={theme ?? "system"}
+        values={[
+          ["system", "System"],
+          ["light", "Light"],
+          ["dark", "Dark"],
+        ]}
         onChange={(newValue) => {
-          const newTheme = newValue === "true" ? "dark" : "light";
+          const newTheme = newValue === "dark" || newValue === "light" ? newValue : undefined;
           setTheme(newTheme);
-          Settings_applyTheme(newTheme);
           props.dispatch({
             type: "UpdateSettings",
             lensRecording: lb<ISettings>().p("theme").record(newTheme),
-            desc: "Toggle dark mode",
+            desc: "Change theme",
           });
         }}
       />

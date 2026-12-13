@@ -3,7 +3,7 @@
 	archiveVersion = 1;
 	classes = {
 	};
-	objectVersion = 60;
+	objectVersion = 77;
 	objects = {
 
 /* Begin PBXBuildFile section */
@@ -15,6 +15,7 @@
 		2C22A34FB039FEBA75BBB641 /* Pods_Liftosaur.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 0880623F1BFA46C212C4C21F /* Pods_Liftosaur.framework */; };
 		2CE4394B21A1DBBE08022D06 /* RCTLiftosaurTimer.mm in Sources */ = {isa = PBXBuildFile; fileRef = CAF9A9419BADC6FB0293A37D /* RCTLiftosaurTimer.mm */; };
 		326EEB1E8DD314E2E32D357B /* RCTFastTextView.mm in Sources */ = {isa = PBXBuildFile; fileRef = 839BEAD642ED44672AEE54D7 /* RCTFastTextView.mm */; };
+		3A3E3DCD30B14A6D00D8EA72 /* LiftosaurStickers.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 3A3E3DC630B14A6B00D8EA72 /* LiftosaurStickers.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		3A606C432FAB8D1800799977 /* Store.storekit in Resources */ = {isa = PBXBuildFile; fileRef = 3A606C422FAB8D1800799977 /* Store.storekit */; };
 		3A6705F72FCD20D60023C017 /* notification.m4r in Resources */ = {isa = PBXBuildFile; fileRef = 3A6705F62FCD20D60023C017 /* notification.m4r */; };
 		3AACC4F92FB2A15D001C68AA /* WidgetKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 3AACC4F82FB2A15D001C68AA /* WidgetKit.framework */; };
@@ -109,6 +110,17 @@
 		3AACC62A2FB35D68001C68AA /* Logger+Extension.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3AACC6122FB355BA001C68AA /* Logger+Extension.swift */; };
 		3AACC62B2FB35DA2001C68AA /* Settings.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3AACC61D2FB35653001C68AA /* Settings.swift */; };
 		3AACC62C2FB35DA3001C68AA /* Settings.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3AACC61D2FB35653001C68AA /* Settings.swift */; };
+		3AACC7412FB4B001001C68AA /* SceneDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3AACC7422FB4B001001C68AA /* SceneDelegate.swift */; };
+		3AACC7512FB4B001001C68AB /* TouchIndicatorWindow.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3AACC7522FB4B001001C68AB /* TouchIndicatorWindow.swift */; };
+		3AACC75C00000000000C0002 /* StoragePayloadCompression.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3AACC75C00000000000C0001 /* StoragePayloadCompression.swift */; };
+		3AACC75C00000000000C0003 /* StoragePayloadCompression.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3AACC75C00000000000C0001 /* StoragePayloadCompression.swift */; };
+		3AACC76000000000000E0004 /* RestNotification.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3AACC76000000000000E0003 /* RestNotification.swift */; };
+		3ABEEF0100000000000000A2 /* SetTimerScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3ABEEF0100000000000000A1 /* SetTimerScreen.swift */; };
+		3ABEEF0100000000000000B2 /* SetTimerEditScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3ABEEF0100000000000000B1 /* SetTimerEditScreen.swift */; };
+		3ABEEF0100000000000000C2 /* set-timer-end.m4r in Resources */ = {isa = PBXBuildFile; fileRef = 3ABEEF0100000000000000C1 /* set-timer-end.m4r */; };
+		3ABEEF0100000000000000D2 /* set-timer-end.m4r in Resources */ = {isa = PBXBuildFile; fileRef = 3ABEEF0100000000000000D1 /* set-timer-end.m4r */; };
+		3ABEEF0200000000000000C2 /* get-ready-end.m4r in Resources */ = {isa = PBXBuildFile; fileRef = 3ABEEF0200000000000000C1 /* get-ready-end.m4r */; };
+		3ABEEF0200000000000000D2 /* get-ready-end.m4r in Resources */ = {isa = PBXBuildFile; fileRef = 3ABEEF0200000000000000D1 /* get-ready-end.m4r */; };
 		438B6645A9C600CDF5BC2E07 /* RCTLiftosaurShare.mm in Sources */ = {isa = PBXBuildFile; fileRef = 6932EE9394B77D111CEA7C57 /* RCTLiftosaurShare.mm */; };
 		4595B7D1B70E4BDEB49B3E2F /* Iosevka-Regular.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 1A72802BA6B84B4A91C55832 /* Iosevka-Regular.ttf */; };
 		52AA6CA5D70F4173BBE269EC /* Iosevka-Regular.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 1A72802BA6B84B4A91C55832 /* Iosevka-Regular.ttf */; };
@@ -121,8 +133,20 @@
 		95D0C1ECBFE44A7CB61734C1 /* Iosevka-Regular.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 1A72802BA6B84B4A91C55832 /* Iosevka-Regular.ttf */; };
 		9CFD04038647D1D4AFBE4A93 /* RCTLiftosaurLiveActivity.mm in Sources */ = {isa = PBXBuildFile; fileRef = 6CDE7A4672A3F2BF6A135AE9 /* RCTLiftosaurLiveActivity.mm */; };
 		ABAB4E16DB2DC920D7412751 /* LiftosaurShareImpl.swift in Sources */ = {isa = PBXBuildFile; fileRef = E883E351A4F90F4F9BB4EFE5 /* LiftosaurShareImpl.swift */; };
+		C0FF1C00000000000000C001 /* LiftosaurComplicationBundle.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0FF1C00000000000000B001 /* LiftosaurComplicationBundle.swift */; };
+		C0FF1C00000000000000C002 /* LiftosaurComplication.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0FF1C00000000000000B002 /* LiftosaurComplication.swift */; };
+		C0FF1C00000000000000C004 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = C0FF1C00000000000000B004 /* Assets.xcassets */; };
+		C0FF1C00000000000000C005 /* WidgetKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 3AACC4F82FB2A15D001C68AA /* WidgetKit.framework */; };
+		C0FF1C00000000000000C006 /* SwiftUI.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 3AACC4FA2FB2A15D001C68AA /* SwiftUI.framework */; };
+		C0FF1C00000000000000C007 /* LiftosaurWatchComplication.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = C0FF1C00000000000000A001 /* LiftosaurWatchComplication.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		C0FF1C00000000000000C010 /* ComplicationStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0FF1C00000000000000B010 /* ComplicationStore.swift */; };
+		C0FF1C00000000000000C011 /* ComplicationStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0FF1C00000000000000B010 /* ComplicationStore.swift */; };
 		CAF0000000000000000000B1 /* notification.caf in Resources */ = {isa = PBXBuildFile; fileRef = CAF0000000000000000000F1 /* notification.caf */; };
 		CDEAC135073AE09BCE6C4E5D /* FastText.swift in Sources */ = {isa = PBXBuildFile; fileRef = A0A41D91319A9E1C5A962BD7 /* FastText.swift */; };
+		ED17A00000000000000000C1 /* LiftoEditorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = ED17A00000000000000000B1 /* LiftoEditorView.swift */; };
+		ED17A00000000000000000C3 /* RCTLiftoEditorView.mm in Sources */ = {isa = PBXBuildFile; fileRef = ED17A00000000000000000B3 /* RCTLiftoEditorView.mm */; };
+		ED17A00000000000000000C5 /* RCTLiftoEditorRegistrar.mm in Sources */ = {isa = PBXBuildFile; fileRef = ED17A00000000000000000B5 /* RCTLiftoEditorRegistrar.mm */; };
+		ED17A00000000000000000D1 /* Runestone in Frameworks */ = {isa = PBXBuildFile; productRef = ED17A00000000000000000D2 /* Runestone */; };
 		EE0003000000000000000003 /* RCTLiftosaurEventReporter.mm in Sources */ = {isa = PBXBuildFile; fileRef = EE0002000000000000000002 /* RCTLiftosaurEventReporter.mm */; };
 		EE0005000000000000000005 /* LiftosaurEventReporterImpl.swift in Sources */ = {isa = PBXBuildFile; fileRef = EE0004000000000000000004 /* LiftosaurEventReporterImpl.swift */; };
 		EE0007000000000000000007 /* RCTLiftosaurWorkoutMirroring.mm in Sources */ = {isa = PBXBuildFile; fileRef = EE0006000000000000000006 /* RCTLiftosaurWorkoutMirroring.mm */; };
@@ -131,9 +155,20 @@
 		EE0042000000000000000042 /* RCTLftUpdater.mm in Sources */ = {isa = PBXBuildFile; fileRef = EE0041000000000000000041 /* RCTLftUpdater.mm */; };
 		EE0044000000000000000044 /* LftUpdater.swift in Sources */ = {isa = PBXBuildFile; fileRef = EE0043000000000000000043 /* LftUpdater.swift */; };
 		EE0046000000000000000046 /* LftUpdaterPath.swift in Sources */ = {isa = PBXBuildFile; fileRef = EE0045000000000000000045 /* LftUpdaterPath.swift */; };
+		EE0048000000000000000048 /* LftUpdater.swift in Sources */ = {isa = PBXBuildFile; fileRef = EE0043000000000000000043 /* LftUpdater.swift */; };
+		EE0049000000000000000049 /* LftUpdaterPath.swift in Sources */ = {isa = PBXBuildFile; fileRef = EE0045000000000000000045 /* LftUpdaterPath.swift */; };
+		EE0062000000000000000062 /* RCTLiftosaurPush.mm in Sources */ = {isa = PBXBuildFile; fileRef = EE0061000000000000000061 /* RCTLiftosaurPush.mm */; };
+		EE0064000000000000000064 /* LiftosaurPushImpl.swift in Sources */ = {isa = PBXBuildFile; fileRef = EE0063000000000000000063 /* LiftosaurPushImpl.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
+		3A3E3DCB30B14A6D00D8EA72 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 83CBB9F71A601CBA00E9B192 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 3A3E3DC530B14A6B00D8EA72;
+			remoteInfo = LiftosaurStickers;
+		};
 		3AACC5062FB2A15E001C68AA /* PBXContainerItemProxy */ = {
 			isa = PBXContainerItemProxy;
 			containerPortal = 83CBB9F71A601CBA00E9B192 /* Project object */;
@@ -148,6 +183,13 @@
 			remoteGlobalIDString = 3AACC5BB2FB351CF001C68AA;
 			remoteInfo = "LiftosaurWatch Watch App";
 		};
+		C0FF1C00000000000000F002 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 83CBB9F71A601CBA00E9B192 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = C0FF1C00000000000000E001;
+			remoteInfo = LiftosaurWatchComplication;
+		};
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXCopyFilesBuildPhase section */
@@ -157,6 +199,7 @@
 			dstPath = "";
 			dstSubfolderSpec = 13;
 			files = (
+				3A3E3DCD30B14A6D00D8EA72 /* LiftosaurStickers.appex in Embed Foundation Extensions */,
 				3AACC5082FB2A15E001C68AA /* LiftosaurWorkoutWidgetExtension.appex in Embed Foundation Extensions */,
 			);
 			name = "Embed Foundation Extensions";
@@ -173,6 +216,17 @@
 			name = "Embed Watch Content";
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		C0FF1C00000000000000D004 /* Embed Foundation Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				C0FF1C00000000000000C007 /* LiftosaurWatchComplication.appex in Embed Foundation Extensions */,
+			);
+			name = "Embed Foundation Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
@@ -187,6 +241,7 @@
 		1A72802BA6B84B4A91C55832 /* Iosevka-Regular.ttf */ = {isa = PBXFileReference; explicitFileType = undefined; fileEncoding = 9; includeInIndex = 0; lastKnownFileType = unknown; name = "Iosevka-Regular.ttf"; path = "../assets/fonts/Iosevka-Regular.ttf"; sourceTree = "<group>"; };
 		2970733CBB5FA79134CD53EE /* FastTextShadowNode.h */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.h; name = FastTextShadowNode.h; path = Liftosaur/FastText/FastTextShadowNode.h; sourceTree = "<group>"; };
 		2E2DCE34013D967839DD9676 /* RCTFastTextRegistrar.h */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.h; name = RCTFastTextRegistrar.h; path = Liftosaur/FastText/RCTFastTextRegistrar.h; sourceTree = "<group>"; };
+		3A3E3DC630B14A6B00D8EA72 /* LiftosaurStickers.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = LiftosaurStickers.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		3A606C422FAB8D1800799977 /* Store.storekit */ = {isa = PBXFileReference; lastKnownFileType = text; path = Store.storekit; sourceTree = "<group>"; };
 		3A6705F62FCD20D60023C017 /* notification.m4r */ = {isa = PBXFileReference; lastKnownFileType = file; path = notification.m4r; sourceTree = "<group>"; };
 		3AACC4F72FB2A15D001C68AA /* LiftosaurWorkoutWidgetExtension.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = LiftosaurWorkoutWidgetExtension.appex; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -263,6 +318,16 @@
 		3AACC6242FB35CFD001C68AA /* LiftosaurWatchImpl.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = LiftosaurWatchImpl.swift; path = Liftosaur/LiftosaurWatchImpl.swift; sourceTree = "<group>"; };
 		3AACC6252FB35CFD001C68AA /* RCTLiftosaurWatch.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = RCTLiftosaurWatch.h; path = Liftosaur/RCTLiftosaurWatch.h; sourceTree = "<group>"; };
 		3AACC6262FB35CFD001C68AA /* RCTLiftosaurWatch.mm */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.objcpp; name = RCTLiftosaurWatch.mm; path = Liftosaur/RCTLiftosaurWatch.mm; sourceTree = "<group>"; };
+		3AACC7422FB4B001001C68AA /* SceneDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = SceneDelegate.swift; path = Liftosaur/SceneDelegate.swift; sourceTree = "<group>"; };
+		3AACC7522FB4B001001C68AB /* TouchIndicatorWindow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = TouchIndicatorWindow.swift; path = Liftosaur/TouchIndicatorWindow.swift; sourceTree = "<group>"; };
+		3AACC75C00000000000C0001 /* StoragePayloadCompression.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StoragePayloadCompression.swift; sourceTree = "<group>"; };
+		3AACC76000000000000E0003 /* RestNotification.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RestNotification.swift; sourceTree = "<group>"; };
+		3ABEEF0100000000000000A1 /* SetTimerScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SetTimerScreen.swift; sourceTree = "<group>"; };
+		3ABEEF0100000000000000B1 /* SetTimerEditScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SetTimerEditScreen.swift; sourceTree = "<group>"; };
+		3ABEEF0100000000000000C1 /* set-timer-end.m4r */ = {isa = PBXFileReference; lastKnownFileType = file; path = "set-timer-end.m4r"; sourceTree = "<group>"; };
+		3ABEEF0100000000000000D1 /* set-timer-end.m4r */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = file; name = "set-timer-end.m4r"; path = "Liftosaur/set-timer-end.m4r"; sourceTree = "<group>"; };
+		3ABEEF0200000000000000C1 /* get-ready-end.m4r */ = {isa = PBXFileReference; lastKnownFileType = file; path = "get-ready-end.m4r"; sourceTree = "<group>"; };
+		3ABEEF0200000000000000D1 /* get-ready-end.m4r */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = file; name = "get-ready-end.m4r"; path = "Liftosaur/get-ready-end.m4r"; sourceTree = "<group>"; };
 		3B4392A12AC88292D35C810B /* Pods-Liftosaur.debug.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-Liftosaur.debug.xcconfig"; path = "Target Support Files/Pods-Liftosaur/Pods-Liftosaur.debug.xcconfig"; sourceTree = "<group>"; };
 		5709B34CF0A7D63546082F79 /* Pods-Liftosaur.release.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-Liftosaur.release.xcconfig"; path = "Target Support Files/Pods-Liftosaur/Pods-Liftosaur.release.xcconfig"; sourceTree = "<group>"; };
 		682B1C3E13634AA59A78E2F9 /* Poppins-Regular.ttf */ = {isa = PBXFileReference; explicitFileType = undefined; fileEncoding = 9; includeInIndex = 0; lastKnownFileType = unknown; name = "Poppins-Regular.ttf"; path = "../assets/fonts/Poppins-Regular.ttf"; sourceTree = "<group>"; };
@@ -279,6 +344,13 @@
 		A75D3E4A16A1FE2BA878A07B /* LiftosaurImageResizerImpl.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = LiftosaurImageResizerImpl.swift; path = Liftosaur/LiftosaurImageResizerImpl.swift; sourceTree = "<group>"; };
 		A95E3F373AF047269613648A /* Poppins-SemiBoldItalic.ttf */ = {isa = PBXFileReference; explicitFileType = undefined; fileEncoding = 9; includeInIndex = 0; lastKnownFileType = unknown; name = "Poppins-SemiBoldItalic.ttf"; path = "../assets/fonts/Poppins-SemiBoldItalic.ttf"; sourceTree = "<group>"; };
 		B65E29D489BF686568C6787C /* LiftosaurTimerImpl.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = LiftosaurTimerImpl.swift; path = Liftosaur/LiftosaurTimerImpl.swift; sourceTree = "<group>"; };
+		C0FF1C00000000000000A001 /* LiftosaurWatchComplication.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = LiftosaurWatchComplication.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		C0FF1C00000000000000B001 /* LiftosaurComplicationBundle.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiftosaurComplicationBundle.swift; sourceTree = "<group>"; };
+		C0FF1C00000000000000B002 /* LiftosaurComplication.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiftosaurComplication.swift; sourceTree = "<group>"; };
+		C0FF1C00000000000000B003 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		C0FF1C00000000000000B004 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		C0FF1C00000000000000B010 /* ComplicationStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ComplicationStore.swift; sourceTree = "<group>"; };
+		C0FF1C00000000000000B011 /* LiftosaurWatchComplication.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = LiftosaurWatchComplication.entitlements; sourceTree = "<group>"; };
 		CAF0000000000000000000F1 /* notification.caf */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = file; name = notification.caf; path = Liftosaur/notification.caf; sourceTree = "<group>"; };
 		CAF9A9419BADC6FB0293A37D /* RCTLiftosaurTimer.mm */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.cpp.objcpp; name = RCTLiftosaurTimer.mm; path = Liftosaur/RCTLiftosaurTimer.mm; sourceTree = "<group>"; };
 		D504098807F3C847075A4F60 /* Liftosaur-Bridging-Header.h */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.h; name = "Liftosaur-Bridging-Header.h"; path = "Liftosaur/Liftosaur-Bridging-Header.h"; sourceTree = "<group>"; };
@@ -286,6 +358,11 @@
 		DD9788074553024D2C5DC450 /* RCTLiftosaurTimer.h */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.h; name = RCTLiftosaurTimer.h; path = Liftosaur/RCTLiftosaurTimer.h; sourceTree = "<group>"; };
 		DD99D9B7ADD2478880135CFC /* Poppins-Bold.ttf */ = {isa = PBXFileReference; explicitFileType = undefined; fileEncoding = 9; includeInIndex = 0; lastKnownFileType = unknown; name = "Poppins-Bold.ttf"; path = "../assets/fonts/Poppins-Bold.ttf"; sourceTree = "<group>"; };
 		E883E351A4F90F4F9BB4EFE5 /* LiftosaurShareImpl.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = LiftosaurShareImpl.swift; path = Liftosaur/LiftosaurShareImpl.swift; sourceTree = "<group>"; };
+		ED17A00000000000000000B1 /* LiftoEditorView.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = LiftoEditorView.swift; path = Liftosaur/LiftoEditor/LiftoEditorView.swift; sourceTree = "<group>"; };
+		ED17A00000000000000000B2 /* RCTLiftoEditorView.h */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.h; name = RCTLiftoEditorView.h; path = Liftosaur/LiftoEditor/RCTLiftoEditorView.h; sourceTree = "<group>"; };
+		ED17A00000000000000000B3 /* RCTLiftoEditorView.mm */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.cpp.objcpp; name = RCTLiftoEditorView.mm; path = Liftosaur/LiftoEditor/RCTLiftoEditorView.mm; sourceTree = "<group>"; };
+		ED17A00000000000000000B4 /* RCTLiftoEditorRegistrar.h */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.h; name = RCTLiftoEditorRegistrar.h; path = Liftosaur/LiftoEditor/RCTLiftoEditorRegistrar.h; sourceTree = "<group>"; };
+		ED17A00000000000000000B5 /* RCTLiftoEditorRegistrar.mm */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.cpp.objcpp; name = RCTLiftoEditorRegistrar.mm; path = Liftosaur/LiftoEditor/RCTLiftoEditorRegistrar.mm; sourceTree = "<group>"; };
 		ED297162215061F000B7C4FE /* JavaScriptCore.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = JavaScriptCore.framework; path = System/Library/Frameworks/JavaScriptCore.framework; sourceTree = SDKROOT; };
 		EE0001000000000000000001 /* RCTLiftosaurEventReporter.h */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.h; name = RCTLiftosaurEventReporter.h; path = Liftosaur/RCTLiftosaurEventReporter.h; sourceTree = "<group>"; };
 		EE0002000000000000000002 /* RCTLiftosaurEventReporter.mm */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.cpp.objcpp; name = RCTLiftosaurEventReporter.mm; path = Liftosaur/RCTLiftosaurEventReporter.mm; sourceTree = "<group>"; };
@@ -296,13 +373,41 @@
 		EE0020000000000000000020 /* codesigning.pem */ = {isa = PBXFileReference; lastKnownFileType = text; name = codesigning.pem; path = Liftosaur/certs/codesigning.pem; sourceTree = "<group>"; };
 		EE0040000000000000000040 /* RCTLftUpdater.h */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.h; name = RCTLftUpdater.h; path = Liftosaur/LftUpdater/RCTLftUpdater.h; sourceTree = "<group>"; };
 		EE0041000000000000000041 /* RCTLftUpdater.mm */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.cpp.objcpp; name = RCTLftUpdater.mm; path = Liftosaur/LftUpdater/RCTLftUpdater.mm; sourceTree = "<group>"; };
-		EE0043000000000000000043 /* LftUpdater.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = LftUpdater.swift; path = Liftosaur/LftUpdater/LftUpdater.swift; sourceTree = "<group>"; };
-		EE0045000000000000000045 /* LftUpdaterPath.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = LftUpdaterPath.swift; path = Liftosaur/LftUpdater/LftUpdaterPath.swift; sourceTree = "<group>"; };
+		EE0043000000000000000043 /* LftUpdater.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = LftUpdater.swift; path = Shared/LftUpdater/LftUpdater.swift; sourceTree = "<group>"; };
+		EE0045000000000000000045 /* LftUpdaterPath.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = LftUpdaterPath.swift; path = Shared/LftUpdater/LftUpdaterPath.swift; sourceTree = "<group>"; };
+		EE0060000000000000000060 /* RCTLiftosaurPush.h */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.h; name = RCTLiftosaurPush.h; path = Liftosaur/RCTLiftosaurPush.h; sourceTree = "<group>"; };
+		EE0061000000000000000061 /* RCTLiftosaurPush.mm */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.cpp.objcpp; name = RCTLiftosaurPush.mm; path = Liftosaur/RCTLiftosaurPush.mm; sourceTree = "<group>"; };
+		EE0063000000000000000063 /* LiftosaurPushImpl.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = LiftosaurPushImpl.swift; path = Liftosaur/LiftosaurPushImpl.swift; sourceTree = "<group>"; };
 		EF012FAFB85E47D99214AFCE /* Poppins-Italic.ttf */ = {isa = PBXFileReference; explicitFileType = undefined; fileEncoding = 9; includeInIndex = 0; lastKnownFileType = unknown; name = "Poppins-Italic.ttf"; path = "../assets/fonts/Poppins-Italic.ttf"; sourceTree = "<group>"; };
 		F34F70BF6900DDCBEC890E05 /* RCTLiftosaurImageResizer.h */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.h; name = RCTLiftosaurImageResizer.h; path = Liftosaur/RCTLiftosaurImageResizer.h; sourceTree = "<group>"; };
 		F60F33A9AB274D44A20FC0C7 /* Poppins-SemiBold.ttf */ = {isa = PBXFileReference; explicitFileType = undefined; fileEncoding = 9; includeInIndex = 0; lastKnownFileType = unknown; name = "Poppins-SemiBold.ttf"; path = "../assets/fonts/Poppins-SemiBold.ttf"; sourceTree = "<group>"; };
 		FD2FDC64C423B610A697466E /* RCTLiftosaurShare.h */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.h; name = RCTLiftosaurShare.h; path = Liftosaur/RCTLiftosaurShare.h; sourceTree = "<group>"; };
 /* End PBXFileReference section */
+
+/* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
+		3A3E3DD030B14A6D00D8EA72 /* Exceptions for "LiftosaurStickers" folder in "LiftosaurStickers" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				Info.plist,
+			);
+			target = 3A3E3DC530B14A6B00D8EA72 /* LiftosaurStickers */;
+		};
+/* End PBXFileSystemSynchronizedBuildFileExceptionSet section */
+
+/* Begin PBXFileSystemSynchronizedRootGroup section */
+		3A3E3DC730B14A6B00D8EA72 /* LiftosaurStickers */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (
+				3A3E3DD030B14A6D00D8EA72 /* Exceptions for "LiftosaurStickers" folder in "LiftosaurStickers" target */,
+			);
+			explicitFileTypes = {
+			};
+			explicitFolders = (
+			);
+			path = LiftosaurStickers;
+			sourceTree = "<group>";
+		};
+/* End PBXFileSystemSynchronizedRootGroup section */
 
 /* Begin PBXFrameworksBuildPhase section */
 		13B07F8C1A680F5B00A75B9A /* Frameworks */ = {
@@ -310,6 +415,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				2C22A34FB039FEBA75BBB641 /* Pods_Liftosaur.framework in Frameworks */,
+				ED17A00000000000000000D1 /* Runestone in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -330,6 +436,15 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		C0FF1C00000000000000D002 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				C0FF1C00000000000000C006 /* SwiftUI.framework in Frameworks */,
+				C0FF1C00000000000000C005 /* WidgetKit.framework in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
@@ -342,6 +457,8 @@
 				3AACC6252FB35CFD001C68AA /* RCTLiftosaurWatch.h */,
 				3AACC6262FB35CFD001C68AA /* RCTLiftosaurWatch.mm */,
 				761780EC2CA45674006654EE /* AppDelegate.swift */,
+				3AACC7422FB4B001001C68AA /* SceneDelegate.swift */,
+				3AACC7522FB4B001001C68AB /* TouchIndicatorWindow.swift */,
 				13B07FB61A68108700A75B9A /* Info.plist */,
 				EE0020000000000000000020 /* codesigning.pem */,
 				81AB9BB72411601600AC10FF /* LaunchScreen.storyboard */,
@@ -363,6 +480,9 @@
 				EE0001000000000000000001 /* RCTLiftosaurEventReporter.h */,
 				EE0002000000000000000002 /* RCTLiftosaurEventReporter.mm */,
 				EE0004000000000000000004 /* LiftosaurEventReporterImpl.swift */,
+				EE0060000000000000000060 /* RCTLiftosaurPush.h */,
+				EE0061000000000000000061 /* RCTLiftosaurPush.mm */,
+				EE0063000000000000000063 /* LiftosaurPushImpl.swift */,
 				EE000A00000000000000000A /* RCTLiftosaurWorkoutMirroring.h */,
 				EE0006000000000000000006 /* RCTLiftosaurWorkoutMirroring.mm */,
 				EE0008000000000000000008 /* LiftosaurWorkoutMirroringImpl.swift */,
@@ -370,6 +490,8 @@
 				EE0041000000000000000041 /* RCTLftUpdater.mm */,
 				EE0043000000000000000043 /* LftUpdater.swift */,
 				91FAA5A7B2D2A2141783C9C5 /* notification.m4r */,
+				3ABEEF0100000000000000D1 /* set-timer-end.m4r */,
+				3ABEEF0200000000000000D1 /* get-ready-end.m4r */,
 				CAF0000000000000000000F1 /* notification.caf */,
 				EE0045000000000000000045 /* LftUpdaterPath.swift */,
 				2970733CBB5FA79134CD53EE /* FastTextShadowNode.h */,
@@ -379,6 +501,11 @@
 				2E2DCE34013D967839DD9676 /* RCTFastTextRegistrar.h */,
 				7FF1B3BD2B6C6730C0BDC0DC /* RCTFastTextRegistrar.mm */,
 				A0A41D91319A9E1C5A962BD7 /* FastText.swift */,
+				ED17A00000000000000000B1 /* LiftoEditorView.swift */,
+				ED17A00000000000000000B2 /* RCTLiftoEditorView.h */,
+				ED17A00000000000000000B3 /* RCTLiftoEditorView.mm */,
+				ED17A00000000000000000B4 /* RCTLiftoEditorRegistrar.h */,
+				ED17A00000000000000000B5 /* RCTLiftoEditorRegistrar.mm */,
 			);
 			name = Liftosaur;
 			sourceTree = "<group>";
@@ -462,6 +589,7 @@
 				3AACC5D12FB3526B001C68AA /* WatchCrashReporter.swift */,
 				3AACC5D22FB3526B001C68AA /* WatchEventManager.swift */,
 				3AACC5D32FB3526B001C68AA /* WatchMessageHandler.swift */,
+				3AACC76000000000000E0003 /* RestNotification.swift */,
 				3AACC5D42FB3526B001C68AA /* WatchStorageManager.swift */,
 				3AACC5D52FB3526B001C68AA /* WatchSyncManager.swift */,
 				3AACC5D62FB3526B001C68AA /* WorkoutManager.swift */,
@@ -481,6 +609,8 @@
 			isa = PBXGroup;
 			children = (
 				3A6705F62FCD20D60023C017 /* notification.m4r */,
+				3ABEEF0100000000000000C1 /* set-timer-end.m4r */,
+				3ABEEF0200000000000000C1 /* get-ready-end.m4r */,
 			);
 			path = Resources;
 			sourceTree = "<group>";
@@ -495,6 +625,8 @@
 				3AACC5DF2FB3526B001C68AA /* HomeScreen.swift */,
 				3AACC5E02FB3526B001C68AA /* PremiumRequiredScreen.swift */,
 				3AACC5E12FB3526B001C68AA /* RestTimerScreen.swift */,
+				3ABEEF0100000000000000A1 /* SetTimerScreen.swift */,
+				3ABEEF0100000000000000B1 /* SetTimerEditScreen.swift */,
 				3AACC5E22FB3526B001C68AA /* ScrollableInputFields.swift */,
 				3AACC5E32FB3526B001C68AA /* WorkoutCardView.swift */,
 				3AACC5E42FB3526B001C68AA /* WorkoutExercisesScreen.swift */,
@@ -524,10 +656,12 @@
 		3AACC6162FB355BA001C68AA /* Shared */ = {
 			isa = PBXGroup;
 			children = (
+				C0FF1C00000000000000B010 /* ComplicationStore.swift */,
 				3AACC61D2FB35653001C68AA /* Settings.swift */,
 				3AACC6102FB355BA001C68AA /* EventManager.swift */,
 				3AACC6112FB355BA001C68AA /* FlowLayout.swift */,
 				3AACC6122FB355BA001C68AA /* Logger+Extension.swift */,
+				3AACC75C00000000000C0001 /* StoragePayloadCompression.swift */,
 				3AACC6132FB355BA001C68AA /* Notifications.swift */,
 				3AACC6142FB355BA001C68AA /* SetInfoViews.swift */,
 				3AACC6152FB355BA001C68AA /* SharedMessageHandler.swift */,
@@ -541,8 +675,10 @@
 				13B07FAE1A68108700A75B9A /* Liftosaur */,
 				3AACC5192FB2A4BF001C68AA /* LiftosaurWorkoutWidgetExtension */,
 				3AACC5EE2FB3526B001C68AA /* LiftosaurWatch */,
+				C0FF1C00000000000000A002 /* LiftosaurWatchComplication */,
 				3AACC6162FB355BA001C68AA /* Shared */,
 				3AACC5402FB2C92F001C68AA /* Fonts */,
+				3A3E3DC730B14A6B00D8EA72 /* LiftosaurStickers */,
 				83CBBA001A601CBA00E9B192 /* Products */,
 				2D16E6871FA4F8E400B85C8A /* Frameworks */,
 				BBD78D7AC51CEA395F1C20DB /* Pods */,
@@ -559,6 +695,8 @@
 				13B07F961A680F5B00A75B9A /* Liftosaur.app */,
 				3AACC4F72FB2A15D001C68AA /* LiftosaurWorkoutWidgetExtension.appex */,
 				3AACC5BC2FB351CF001C68AA /* LiftosaurWatch.app */,
+				C0FF1C00000000000000A001 /* LiftosaurWatchComplication.appex */,
+				3A3E3DC630B14A6B00D8EA72 /* LiftosaurStickers.appex */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -570,6 +708,18 @@
 				5709B34CF0A7D63546082F79 /* Pods-Liftosaur.release.xcconfig */,
 			);
 			path = Pods;
+			sourceTree = "<group>";
+		};
+		C0FF1C00000000000000A002 /* LiftosaurWatchComplication */ = {
+			isa = PBXGroup;
+			children = (
+				C0FF1C00000000000000B002 /* LiftosaurComplication.swift */,
+				C0FF1C00000000000000B001 /* LiftosaurComplicationBundle.swift */,
+				C0FF1C00000000000000B004 /* Assets.xcassets */,
+				C0FF1C00000000000000B003 /* Info.plist */,
+				C0FF1C00000000000000B011 /* LiftosaurWatchComplication.entitlements */,
+			);
+			path = LiftosaurWatchComplication;
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
@@ -584,6 +734,7 @@
 				13B07F8C1A680F5B00A75B9A /* Frameworks */,
 				13B07F8E1A680F5B00A75B9A /* Resources */,
 				00DD1BFF1BD5951E006B06BC /* Bundle React Native code and images */,
+				3AB1C0DE2FD00001001C68AA /* Write Metro port */,
 				00EEFC60759A1932668264C0 /* [CP] Embed Pods Frameworks */,
 				E235C05ADACE081382539298 /* [CP] Copy Pods Resources */,
 				3AACC5092FB2A15E001C68AA /* Embed Foundation Extensions */,
@@ -594,11 +745,33 @@
 			dependencies = (
 				3AACC5072FB2A15E001C68AA /* PBXTargetDependency */,
 				3AACC5C52FB351D0001C68AA /* PBXTargetDependency */,
+				3A3E3DCC30B14A6D00D8EA72 /* PBXTargetDependency */,
 			);
 			name = Liftosaur;
+			packageProductDependencies = (
+				ED17A00000000000000000D2 /* Runestone */,
+			);
 			productName = Liftosaur;
 			productReference = 13B07F961A680F5B00A75B9A /* Liftosaur.app */;
 			productType = "com.apple.product-type.application";
+		};
+		3A3E3DC530B14A6B00D8EA72 /* LiftosaurStickers */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 3A3E3DD130B14A6D00D8EA72 /* Build configuration list for PBXNativeTarget "LiftosaurStickers" */;
+			buildPhases = (
+				3A3E3DC430B14A6B00D8EA72 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				3A3E3DC730B14A6B00D8EA72 /* LiftosaurStickers */,
+			);
+			name = LiftosaurStickers;
+			productName = LiftosaurStickers;
+			productReference = 3A3E3DC630B14A6B00D8EA72 /* LiftosaurStickers.appex */;
+			productType = "com.apple.product-type.app-extension.messages-sticker-pack";
 		};
 		3AACC4F62FB2A15D001C68AA /* LiftosaurWorkoutWidgetExtension */ = {
 			isa = PBXNativeTarget;
@@ -624,10 +797,13 @@
 				3AACC5B82FB351CF001C68AA /* Sources */,
 				3AACC5B92FB351CF001C68AA /* Frameworks */,
 				3AACC5BA2FB351CF001C68AA /* Resources */,
+				EE0050000000000000000050 /* Embed watch bundle */,
+				C0FF1C00000000000000D004 /* Embed Foundation Extensions */,
 			);
 			buildRules = (
 			);
 			dependencies = (
+				C0FF1C00000000000000F001 /* PBXTargetDependency */,
 			);
 			name = LiftosaurWatch;
 			packageProductDependencies = (
@@ -636,6 +812,23 @@
 			productName = "LiftosaurWatch Watch App";
 			productReference = 3AACC5BC2FB351CF001C68AA /* LiftosaurWatch.app */;
 			productType = "com.apple.product-type.application";
+		};
+		C0FF1C00000000000000E001 /* LiftosaurWatchComplication */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = C0FF1C00000000000000E002 /* Build configuration list for PBXNativeTarget "LiftosaurWatchComplication" */;
+			buildPhases = (
+				C0FF1C00000000000000D001 /* Sources */,
+				C0FF1C00000000000000D002 /* Frameworks */,
+				C0FF1C00000000000000D003 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = LiftosaurWatchComplication;
+			productName = LiftosaurWatchComplication;
+			productReference = C0FF1C00000000000000A001 /* LiftosaurWatchComplication.appex */;
+			productType = "com.apple.product-type.app-extension";
 		};
 /* End PBXNativeTarget section */
 
@@ -649,10 +842,16 @@
 					13B07F861A680F5B00A75B9A = {
 						LastSwiftMigration = 1120;
 					};
+					3A3E3DC530B14A6B00D8EA72 = {
+						CreatedOnToolsVersion = 27.2;
+					};
 					3AACC4F62FB2A15D001C68AA = {
 						CreatedOnToolsVersion = 26.4;
 					};
 					3AACC5BB2FB351CF001C68AA = {
+						CreatedOnToolsVersion = 26.4;
+					};
+					C0FF1C00000000000000E001 = {
 						CreatedOnToolsVersion = 26.4;
 					};
 				};
@@ -667,7 +866,8 @@
 			);
 			mainGroup = 83CBB9F61A601CBA00E9B192;
 			packageReferences = (
-				3AACC60D2FB35357001C68AA /* XCLocalSwiftPackageReference "Packages/QuickJSCore" */,
+				3AACC60D2FB35357001C68AA /* XCLocalSwiftPackageReference "QuickJSCore" */,
+				ED17A00000000000000000D3 /* XCLocalSwiftPackageReference "Runestone" */,
 			);
 			productRefGroup = 83CBBA001A601CBA00E9B192 /* Products */;
 			projectDirPath = "";
@@ -676,6 +876,8 @@
 				13B07F861A680F5B00A75B9A /* Liftosaur */,
 				3AACC4F62FB2A15D001C68AA /* LiftosaurWorkoutWidgetExtension */,
 				3AACC5BB2FB351CF001C68AA /* LiftosaurWatch */,
+				C0FF1C00000000000000E001 /* LiftosaurWatchComplication */,
+				3A3E3DC530B14A6B00D8EA72 /* LiftosaurStickers */,
 			);
 		};
 /* End PBXProject section */
@@ -691,6 +893,8 @@
 				EE0021000000000000000021 /* codesigning.pem in Resources */,
 				3A606C432FAB8D1800799977 /* Store.storekit in Resources */,
 				12F317DBE89387792B8C2788 /* notification.m4r in Resources */,
+				3ABEEF0100000000000000D2 /* set-timer-end.m4r in Resources */,
+				3ABEEF0200000000000000D2 /* get-ready-end.m4r in Resources */,
 				CAF0000000000000000000B1 /* notification.caf in Resources */,
 				3AACC5532FB2C941001C68AA /* Poppins-MediumItalic.ttf in Resources */,
 				3AACC5542FB2C941001C68AA /* Poppins-Black.ttf in Resources */,
@@ -711,6 +915,13 @@
 				3AACC5632FB2C941001C68AA /* Poppins-LightItalic.ttf in Resources */,
 				3AACC5642FB2C941001C68AA /* Poppins-ExtraLightItalic.ttf in Resources */,
 				95D0C1ECBFE44A7CB61734C1 /* Iosevka-Regular.ttf in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		3A3E3DC430B14A6B00D8EA72 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -746,9 +957,19 @@
 			buildActionMask = 2147483647;
 			files = (
 				3A6705F72FCD20D60023C017 /* notification.m4r in Resources */,
+				3ABEEF0100000000000000C2 /* set-timer-end.m4r in Resources */,
+				3ABEEF0200000000000000C2 /* get-ready-end.m4r in Resources */,
 				3AACC5EF2FB3526B001C68AA /* Assets.xcassets in Resources */,
 				5C9210548D8DDE45FAA805DE /* PrivacyInfo.xcprivacy in Resources */,
 				4595B7D1B70E4BDEB49B3E2F /* Iosevka-Regular.ttf in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		C0FF1C00000000000000D003 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				C0FF1C00000000000000C004 /* Assets.xcassets in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -779,18 +1000,29 @@
 			inputFileListPaths = (
 				"${PODS_ROOT}/Target Support Files/Pods-Liftosaur/Pods-Liftosaur-frameworks-${CONFIGURATION}-input-files.xcfilelist",
 			);
-			inputPaths = (
-			);
 			name = "[CP] Embed Pods Frameworks";
 			outputFileListPaths = (
 				"${PODS_ROOT}/Target Support Files/Pods-Liftosaur/Pods-Liftosaur-frameworks-${CONFIGURATION}-output-files.xcfilelist",
-			);
-			outputPaths = (
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
 			shellScript = "\"${PODS_ROOT}/Target Support Files/Pods-Liftosaur/Pods-Liftosaur-frameworks.sh\"\n";
 			showEnvVarsInLog = 0;
+		};
+		3AB1C0DE2FD00001001C68AA /* Write Metro port */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputPaths = (
+			);
+			name = "Write Metro port";
+			outputPaths = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "\"$SRCROOT/scripts/write-metro-port.sh\"\n";
 		};
 		C38B50BA6285516D6DCD4F65 /* [CP] Check Pods Manifest.lock */ = {
 			isa = PBXShellScriptBuildPhase;
@@ -822,18 +1054,31 @@
 			inputFileListPaths = (
 				"${PODS_ROOT}/Target Support Files/Pods-Liftosaur/Pods-Liftosaur-resources-${CONFIGURATION}-input-files.xcfilelist",
 			);
-			inputPaths = (
-			);
 			name = "[CP] Copy Pods Resources";
 			outputFileListPaths = (
 				"${PODS_ROOT}/Target Support Files/Pods-Liftosaur/Pods-Liftosaur-resources-${CONFIGURATION}-output-files.xcfilelist",
-			);
-			outputPaths = (
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
 			shellScript = "\"${PODS_ROOT}/Target Support Files/Pods-Liftosaur/Pods-Liftosaur-resources.sh\"\n";
 			showEnvVarsInLog = 0;
+		};
+		EE0050000000000000000050 /* Embed watch bundle */ = {
+			isa = PBXShellScriptBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputPaths = (
+				"$(SRCROOT)/../dist/watch-bundle.js",
+				"$(SRCROOT)/scripts/embed-watch-bundle.sh",
+			);
+			name = "Embed watch bundle";
+			outputPaths = (
+				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/watch-bundle.js",
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "\"$SRCROOT/scripts/embed-watch-bundle.sh\"\n";
 		};
 /* End PBXShellScriptBuildPhase section */
 
@@ -844,9 +1089,12 @@
 			files = (
 				3AACC6272FB35CFD001C68AA /* RCTLiftosaurWatch.mm in Sources */,
 				3AACC6292FB35D3A001C68AA /* Logger+Extension.swift in Sources */,
+				3AACC75C00000000000C0002 /* StoragePayloadCompression.swift in Sources */,
 				3AACC62B2FB35DA2001C68AA /* Settings.swift in Sources */,
 				3AACC6282FB35CFD001C68AA /* LiftosaurWatchImpl.swift in Sources */,
 				761780ED2CA45674006654EE /* AppDelegate.swift in Sources */,
+				3AACC7412FB4B001001C68AA /* SceneDelegate.swift in Sources */,
+				3AACC7512FB4B001001C68AB /* TouchIndicatorWindow.swift in Sources */,
 				438B6645A9C600CDF5BC2E07 /* RCTLiftosaurShare.mm in Sources */,
 				ABAB4E16DB2DC920D7412751 /* LiftosaurShareImpl.swift in Sources */,
 				6D02DF56F7CB78E851242DEC /* RCTLiftosaurImageResizer.mm in Sources */,
@@ -859,6 +1107,8 @@
 				5B4963F7D772C61DAC6997B6 /* LiftosaurLiveActivityImpl.swift in Sources */,
 				EE0003000000000000000003 /* RCTLiftosaurEventReporter.mm in Sources */,
 				EE0005000000000000000005 /* LiftosaurEventReporterImpl.swift in Sources */,
+				EE0062000000000000000062 /* RCTLiftosaurPush.mm in Sources */,
+				EE0064000000000000000064 /* LiftosaurPushImpl.swift in Sources */,
 				EE0007000000000000000007 /* RCTLiftosaurWorkoutMirroring.mm in Sources */,
 				EE0009000000000000000009 /* LiftosaurWorkoutMirroringImpl.swift in Sources */,
 				EE0042000000000000000042 /* RCTLftUpdater.mm in Sources */,
@@ -867,6 +1117,9 @@
 				326EEB1E8DD314E2E32D357B /* RCTFastTextView.mm in Sources */,
 				270E1C6BE4D30A01EEE7E60B /* RCTFastTextRegistrar.mm in Sources */,
 				CDEAC135073AE09BCE6C4E5D /* FastText.swift in Sources */,
+				ED17A00000000000000000C1 /* LiftoEditorView.swift in Sources */,
+				ED17A00000000000000000C3 /* RCTLiftoEditorView.mm in Sources */,
+				ED17A00000000000000000C5 /* RCTLiftoEditorRegistrar.mm in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -890,6 +1143,9 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				C0FF1C00000000000000C010 /* ComplicationStore.swift in Sources */,
+				EE0048000000000000000048 /* LftUpdater.swift in Sources */,
+				EE0049000000000000000049 /* LftUpdaterPath.swift in Sources */,
 				3AACC5F22FB3526B001C68AA /* LiftosaurWatchApp.swift in Sources */,
 				3AACC5F32FB3526B001C68AA /* WatchModels.swift in Sources */,
 				3AACC5F42FB3526B001C68AA /* WatchLayout.swift in Sources */,
@@ -905,8 +1161,11 @@
 				3AACC6192FB355BA001C68AA /* Notifications.swift in Sources */,
 				3AACC61A2FB355BA001C68AA /* SharedMessageHandler.swift in Sources */,
 				3AACC61B2FB355BA001C68AA /* Logger+Extension.swift in Sources */,
+				3AACC75C00000000000C0003 /* StoragePayloadCompression.swift in Sources */,
 				3AACC61C2FB355BA001C68AA /* FlowLayout.swift in Sources */,
 				3AACC5FC2FB3526B001C68AA /* RestTimerScreen.swift in Sources */,
+				3ABEEF0100000000000000A2 /* SetTimerScreen.swift in Sources */,
+				3ABEEF0100000000000000B2 /* SetTimerEditScreen.swift in Sources */,
 				3AACC5FD2FB3526B001C68AA /* ContentView.swift in Sources */,
 				3AACC5FE2FB3526B001C68AA /* ExerciseScreen.swift in Sources */,
 				3AACC5FF2FB3526B001C68AA /* FinishWorkoutScreen.swift in Sources */,
@@ -916,6 +1175,7 @@
 				3AACC6022FB3526B001C68AA /* WatchConnectivityManager.swift in Sources */,
 				3AACC6032FB3526B001C68AA /* WatchSyncManager.swift in Sources */,
 				3AACC6042FB3526B001C68AA /* WatchMessageHandler.swift in Sources */,
+				3AACC76000000000000E0004 /* RestNotification.swift in Sources */,
 				3AACC6052FB3526B001C68AA /* WorkoutCardView.swift in Sources */,
 				3AACC6062FB3526B001C68AA /* PremiumRequiredScreen.swift in Sources */,
 				3AACC6072FB3526B001C68AA /* LiftosaurColor.swift in Sources */,
@@ -927,9 +1187,24 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		C0FF1C00000000000000D001 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				C0FF1C00000000000000C002 /* LiftosaurComplication.swift in Sources */,
+				C0FF1C00000000000000C001 /* LiftosaurComplicationBundle.swift in Sources */,
+				C0FF1C00000000000000C011 /* ComplicationStore.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
+		3A3E3DCC30B14A6D00D8EA72 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 3A3E3DC530B14A6B00D8EA72 /* LiftosaurStickers */;
+			targetProxy = 3A3E3DCB30B14A6D00D8EA72 /* PBXContainerItemProxy */;
+		};
 		3AACC5072FB2A15E001C68AA /* PBXTargetDependency */ = {
 			isa = PBXTargetDependency;
 			target = 3AACC4F62FB2A15D001C68AA /* LiftosaurWorkoutWidgetExtension */;
@@ -940,6 +1215,11 @@
 			target = 3AACC5BB2FB351CF001C68AA /* LiftosaurWatch */;
 			targetProxy = 3AACC5C42FB351D0001C68AA /* PBXContainerItemProxy */;
 		};
+		C0FF1C00000000000000F001 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = C0FF1C00000000000000E001 /* LiftosaurWatchComplication */;
+			targetProxy = C0FF1C00000000000000F002 /* PBXContainerItemProxy */;
+		};
 /* End PBXTargetDependency section */
 
 /* Begin XCBuildConfiguration section */
@@ -949,7 +1229,7 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CLANG_ENABLE_MODULES = YES;
-				CODE_SIGN_ENTITLEMENTS = Liftosaur/Liftosaur.entitlements;
+				CODE_SIGN_ENTITLEMENTS = Liftosaur/Liftosaur.Debug.entitlements;
 				CURRENT_PROJECT_VERSION = 1;
 				DEFINES_MODULE = YES;
 				DEVELOPMENT_TEAM = 7V6ZVS97Z2;
@@ -960,7 +1240,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 105;
+				MARKETING_VERSION = 128;
 				OTHER_LDFLAGS = (
 					"$(inherited)",
 					"-ObjC",
@@ -994,7 +1274,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 105;
+				MARKETING_VERSION = 128;
 				OTHER_LDFLAGS = (
 					"$(inherited)",
 					"-ObjC",
@@ -1008,6 +1288,74 @@
 				SWIFT_VERSION = 5.0;
 				TARGETED_DEVICE_FAMILY = "1,2";
 				VERSIONING_SYSTEM = "apple-generic";
+			};
+			name = Release;
+		};
+		3A3E3DCE30B14A6D00D8EA72 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = "iMessage App Icon";
+				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = YES;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++20";
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				DEVELOPMENT_TEAM = 7V6ZVS97Z2;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu17;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = LiftosaurStickers/Info.plist;
+				INFOPLIST_KEY_NSStickerSharingLevel = OS;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
+				MARKETING_VERSION = 128;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				MTL_FAST_MATH = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = com.liftosaur.www.LiftosaurStickers;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				STRING_CATALOG_GENERATE_SYMBOLS = YES;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		3A3E3DCF30B14A6D00D8EA72 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = "iMessage App Icon";
+				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = YES;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++20";
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CODE_SIGN_STYLE = Automatic;
+				COPY_PHASE_STRIP = NO;
+				CURRENT_PROJECT_VERSION = 1;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				DEVELOPMENT_TEAM = 7V6ZVS97Z2;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu17;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = LiftosaurStickers/Info.plist;
+				INFOPLIST_KEY_NSStickerSharingLevel = OS;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
+				MARKETING_VERSION = 128;
+				MTL_FAST_MATH = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = com.liftosaur.www.LiftosaurStickers;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				STRING_CATALOG_GENERATE_SYMBOLS = YES;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				TARGETED_DEVICE_FAMILY = "1,2";
 			};
 			name = Release;
 		};
@@ -1041,7 +1389,7 @@
 					"@executable_path/../../Frameworks",
 				);
 				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
-				MARKETING_VERSION = 1.0;
+				MARKETING_VERSION = 128;
 				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
 				MTL_FAST_MATH = YES;
 				OTHER_SWIFT_FLAGS = "-DWIDGET_EXTENSION -D EXPO_CONFIGURATION_DEBUG";
@@ -1090,7 +1438,7 @@
 					"@executable_path/../../Frameworks",
 				);
 				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
-				MARKETING_VERSION = 1.0;
+				MARKETING_VERSION = 128;
 				MTL_FAST_MATH = YES;
 				OTHER_SWIFT_FLAGS = "-DWIDGET_EXTENSION -D EXPO_CONFIGURATION_RELEASE";
 				PRODUCT_BUNDLE_IDENTIFIER = com.liftosaur.www.LiftosaurWorkoutWidgetExtension;
@@ -1137,7 +1485,7 @@
 					"@executable_path/Frameworks",
 				);
 				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
-				MARKETING_VERSION = 1.0;
+				MARKETING_VERSION = 128;
 				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
 				MTL_FAST_MATH = YES;
 				OTHER_SWIFT_FLAGS = "$(inherited) -D EXPO_CONFIGURATION_DEBUG";
@@ -1190,7 +1538,7 @@
 					"@executable_path/Frameworks",
 				);
 				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
-				MARKETING_VERSION = 1.0;
+				MARKETING_VERSION = 128;
 				MTL_FAST_MATH = YES;
 				OTHER_SWIFT_FLAGS = "$(inherited) -D EXPO_CONFIGURATION_RELEASE";
 				PRODUCT_BUNDLE_IDENTIFIER = com.liftosaur.www.watchkitapp;
@@ -1213,6 +1561,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ALWAYS_SEARCH_USER_PATHS = NO;
+				CC = "$(SRCROOT)/scripts/ccache-clang.sh";
 				CLANG_ANALYZER_LOCALIZABILITY_NONLOCALIZED = YES;
 				CLANG_CXX_LANGUAGE_STANDARD = "c++20";
 				CLANG_CXX_LIBRARY = "libc++";
@@ -1240,6 +1589,7 @@
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				"CODE_SIGN_IDENTITY[sdk=iphoneos*]" = "iPhone Developer";
 				COPY_PHASE_STRIP = NO;
+				CXX = "$(SRCROOT)/scripts/ccache-clang++.sh";
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
 				ENABLE_TESTABILITY = YES;
 				"EXCLUDED_ARCHS[sdk=iphonesimulator*]" = "";
@@ -1282,6 +1632,8 @@
 					"${PODS_CONFIGURATION_BUILD_DIR}/React-graphics/React_graphics.framework/Headers/react/renderer/graphics/platform/ios",
 				);
 				IPHONEOS_DEPLOYMENT_TARGET = 17.6;
+				LD = "$(SRCROOT)/scripts/ccache-clang.sh";
+				LDPLUSPLUS = "$(SRCROOT)/scripts/ccache-clang++.sh";
 				LD_RUNPATH_SEARCH_PATHS = (
 					/usr/lib/swift,
 					"$(inherited)",
@@ -1318,6 +1670,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ALWAYS_SEARCH_USER_PATHS = NO;
+				CC = "$(SRCROOT)/scripts/ccache-clang.sh";
 				CLANG_ANALYZER_LOCALIZABILITY_NONLOCALIZED = YES;
 				CLANG_CXX_LANGUAGE_STANDARD = "c++20";
 				CLANG_CXX_LIBRARY = "libc++";
@@ -1345,6 +1698,7 @@
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				"CODE_SIGN_IDENTITY[sdk=iphoneos*]" = "iPhone Developer";
 				COPY_PHASE_STRIP = YES;
+				CXX = "$(SRCROOT)/scripts/ccache-clang++.sh";
 				ENABLE_NS_ASSERTIONS = NO;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
 				"EXCLUDED_ARCHS[sdk=iphonesimulator*]" = "";
@@ -1380,6 +1734,8 @@
 					"${PODS_CONFIGURATION_BUILD_DIR}/React-graphics/React_graphics.framework/Headers/react/renderer/graphics/platform/ios",
 				);
 				IPHONEOS_DEPLOYMENT_TARGET = 17.6;
+				LD = "$(SRCROOT)/scripts/ccache-clang.sh";
+				LDPLUSPLUS = "$(SRCROOT)/scripts/ccache-clang++.sh";
 				LD_RUNPATH_SEARCH_PATHS = (
 					/usr/lib/swift,
 					"$(inherited)",
@@ -1411,6 +1767,95 @@
 			};
 			name = Release;
 		};
+		C0FF1C00000000000000E003 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = YES;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++20";
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CODE_SIGN_ENTITLEMENTS = LiftosaurWatchComplication/LiftosaurWatchComplication.entitlements;
+				CODE_SIGN_IDENTITY = "Apple Development";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				DEVELOPMENT_TEAM = 7V6ZVS97Z2;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu17;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = LiftosaurWatchComplication/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = Liftosaur;
+				INFOPLIST_KEY_NSHumanReadableCopyright = "";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 128;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				MTL_FAST_MATH = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = com.liftosaur.www.watchkitapp.complications;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				PROVISIONING_PROFILE_SPECIFIER = "";
+				SDKROOT = watchos;
+				SKIP_INSTALL = YES;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)";
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 4;
+				WATCHOS_DEPLOYMENT_TARGET = 10.6;
+			};
+			name = Debug;
+		};
+		C0FF1C00000000000000E004 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = YES;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++20";
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CODE_SIGN_ENTITLEMENTS = LiftosaurWatchComplication/LiftosaurWatchComplication.entitlements;
+				CODE_SIGN_IDENTITY = "Apple Development";
+				CODE_SIGN_STYLE = Automatic;
+				COPY_PHASE_STRIP = NO;
+				CURRENT_PROJECT_VERSION = 1;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				DEVELOPMENT_TEAM = 7V6ZVS97Z2;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu17;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = LiftosaurWatchComplication/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = Liftosaur;
+				INFOPLIST_KEY_NSHumanReadableCopyright = "";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 128;
+				MTL_FAST_MATH = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = com.liftosaur.www.watchkitapp.complications;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				PROVISIONING_PROFILE_SPECIFIER = "";
+				SDKROOT = watchos;
+				SKIP_INSTALL = YES;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 4;
+				WATCHOS_DEPLOYMENT_TARGET = 10.6;
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -1419,6 +1864,15 @@
 			buildConfigurations = (
 				13B07F941A680F5B00A75B9A /* Debug */,
 				13B07F951A680F5B00A75B9A /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		3A3E3DD130B14A6D00D8EA72 /* Build configuration list for PBXNativeTarget "LiftosaurStickers" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				3A3E3DCE30B14A6D00D8EA72 /* Debug */,
+				3A3E3DCF30B14A6D00D8EA72 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
@@ -1450,12 +1904,25 @@
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
 		};
+		C0FF1C00000000000000E002 /* Build configuration list for PBXNativeTarget "LiftosaurWatchComplication" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				C0FF1C00000000000000E003 /* Debug */,
+				C0FF1C00000000000000E004 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
 /* End XCConfigurationList section */
 
 /* Begin XCLocalSwiftPackageReference section */
-		3AACC60D2FB35357001C68AA /* XCLocalSwiftPackageReference "Packages/QuickJSCore" */ = {
+		3AACC60D2FB35357001C68AA /* XCLocalSwiftPackageReference "QuickJSCore" */ = {
 			isa = XCLocalSwiftPackageReference;
 			relativePath = Packages/QuickJSCore;
+		};
+		ED17A00000000000000000D3 /* XCLocalSwiftPackageReference "Runestone" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = Packages/Runestone;
 		};
 /* End XCLocalSwiftPackageReference section */
 
@@ -1463,6 +1930,10 @@
 		3AACC60E2FB35357001C68AA /* QuickJSCore */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = QuickJSCore;
+		};
+		ED17A00000000000000000D2 /* Runestone */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = Runestone;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};

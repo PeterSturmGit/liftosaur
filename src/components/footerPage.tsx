@@ -11,10 +11,14 @@ interface IProps {
 
 const footerLinks: [string, string][] = [
   ["Roadmap", "https://github.com/astashov/liftosaur/discussions"],
+  ["Features", "/features"],
+  ["Compare", "/compare"],
   ["Docs", "/doc"],
   ["Web Editor", "/planner"],
   ["1RM Calculator", "/one-rep-max-calculator"],
   ["Your Programs", "/user/programs"],
+  ["Your Dashboards", "/user/dashboards"],
+  ["Your Friends", "/user/friends"],
   ["Blog", "/blog"],
   ["Exercises", "/exercises"],
   ["Terms & Conditions", "/terms.html"],
@@ -74,6 +78,16 @@ export function FooterPage(props: IProps): JSX.Element {
                     {text}
                   </a>
                 ))}
+                <a
+                  className="text-sm text-gray-300 no-underline cursor-pointer hover:text-text-alwayswhite"
+                  href="#privacy-settings"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    (window as unknown as { lftConsent?: { open: () => void } }).lftConsent?.open();
+                  }}
+                >
+                  Privacy Settings
+                </a>
               </div>
             </div>
           </div>

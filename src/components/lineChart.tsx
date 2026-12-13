@@ -5,6 +5,7 @@ import { Tailwind_semantic } from "../utils/tailwindConfig";
 import { DateUtils_format } from "../utils/date";
 import { MathUtils_formatCompact } from "../utils/math";
 import { useLineChartGestures } from "./lineChartGestures";
+import { LineChartBars_axisDomain, LineChartBars_width } from "./lineChartBars";
 
 const IS_WEB = Platform.OS === "web";
 
@@ -13,6 +14,8 @@ export interface ILineChartSeries {
   color: string;
   show: boolean;
   width?: number;
+  mark?: "line" | "dots" | "bars";
+  axis?: "left" | "right";
 }
 
 interface ILineChartProps {
@@ -24,11 +27,60 @@ interface ILineChartProps {
   xMode?: "time" | "linear";
   xAxisFormatter?: (value: number) => string;
   xAxisTicks?: number[];
-  programLines?: [number, string][];
   onCursorChange?: (idx: number | null) => void;
+  onInteract?: () => void;
   yAxisFormatter?: (value: number) => string;
+  rightAxisFormatter?: (value: number) => string;
   yAxisWidth?: number;
   isInteractive?: boolean;
+  maxInitialSpan?: number;
+  viewportKey?: string;
+}
+
+interface IYDomain {
+  yMin: number;
+  yMax: number;
+}
+
+function yDomain(pointLists: [number, number][][]): IYDomain {
+  let lo = Infinity;
+  let hi = -Infinity;
+  for (const points of pointLists) {
+    for (const [, v] of points) {
+      if (v < lo) {
+        lo = v;
+      }
+      if (v > hi) {
+        hi = v;
+      }
+    }
+  }
+  if (!isFinite(lo) || !isFinite(hi)) {
+    return { yMin: 0, yMax: 1 };
+  }
+  if (lo === hi) {
+    const pad = Math.abs(lo) * 0.1 || 1;
+    return { yMin: lo - pad, yMax: hi + pad };
+  }
+  const pad = (hi - lo) * 0.1;
+  return { yMin: lo - pad, yMax: hi + pad };
+}
+
+function visiblePoints(
+  timestamps: (number | null)[],
+  values: (number | null)[],
+  xMin: number,
+  xMax: number
+): [number, number][] {
+  const pts: [number, number][] = [];
+  for (let i = 0; i < timestamps.length; i++) {
+    const t = timestamps[i];
+    const v = values[i];
+    if (t != null && v != null && isFinite(t) && isFinite(v) && t >= xMin && t <= xMax) {
+      pts.push([t, v]);
+    }
+  }
+  return pts;
 }
 
 export interface ILineChartHandle {
@@ -203,19 +255,17 @@ export const LineChart = forwardRef<ILineChartHandle, ILineChartProps>(function 
   const timestamps = useMemo(() => rawTimestamps.map((t) => (t != null && isFinite(t) ? t : null)), [rawTimestamps]);
 
   const xMode = props.xMode ?? "time";
+  const maxInitialSpan = props.maxInitialSpan ?? YEAR_SECONDS;
   const finiteTimestamps = useMemo(() => timestamps.filter((t): t is number => t != null), [timestamps]);
-  const dataMaxX = finiteTimestamps.length > 0 ? (finiteTimestamps[finiteTimestamps.length - 1] as number) : 0;
+  const dataMaxX = finiteTimestamps.length > 0 ? Math.max(...finiteTimestamps) : 0;
+  const dataFirstX = finiteTimestamps.length > 0 ? Math.min(...finiteTimestamps) : 0;
   const dataMinX =
-    finiteTimestamps.length > 0
-      ? xMode === "time"
-        ? Math.max(finiteTimestamps[0] as number, dataMaxX - YEAR_SECONDS)
-        : (finiteTimestamps[0] as number)
-      : 0;
+    finiteTimestamps.length > 0 ? (xMode === "time" ? Math.max(dataFirstX, dataMaxX - maxInitialSpan) : dataFirstX) : 0;
 
   const initialMin =
     props.xMin != null
       ? xMode === "time"
-        ? Math.max(props.xMin, (props.xMax ?? dataMaxX) - YEAR_SECONDS)
+        ? Math.max(props.xMin, (props.xMax ?? dataMaxX) - maxInitialSpan)
         : props.xMin
       : dataMinX;
   const initialMax = props.xMax != null ? props.xMax : dataMaxX;
@@ -229,6 +279,12 @@ export const LineChart = forwardRef<ILineChartHandle, ILineChartProps>(function 
     setUserViewport(vp);
   }, []);
   const [cursorIdx, setCursorIdx] = useState<number | null>(null);
+  const [viewportKey, setViewportKey] = useState(props.viewportKey);
+  if (viewportKey !== props.viewportKey) {
+    setViewportKey(props.viewportKey);
+    setUserViewport(null);
+    setCursorIdx(null);
+  }
 
   useEffect(() => {
     props.onCursorChange?.(cursorIdx);
@@ -244,10 +300,11 @@ export const LineChart = forwardRef<ILineChartHandle, ILineChartProps>(function 
     background: semantic.background.default,
   };
 
+  const hasRightAxis = props.series.some((s) => s.show && s.axis === "right");
   const padTop = 8;
   const padBottom = 30;
   const padLeft = props.yAxisWidth ?? 44;
-  const padRight = 12;
+  const padRight = hasRightAxis ? 40 : 12;
   const plotWidth = Math.max(0, width - padLeft - padRight);
   const plotHeight = Math.max(0, props.height - padTop - padBottom);
 
@@ -259,43 +316,47 @@ export const LineChart = forwardRef<ILineChartHandle, ILineChartProps>(function 
       if (!s.show) {
         return [] as [number, number][];
       }
-      return clipSeriesToViewport(timestamps, props.data[i + 1] || [], xMin, xMax);
+      const values = props.data[i + 1] || [];
+      return s.mark === "dots" || s.mark === "bars"
+        ? visiblePoints(timestamps, values, xMin, xMax)
+        : clipSeriesToViewport(timestamps, values, xMin, xMax);
     });
   }, [props.series, props.data, xMin, xMax, timestamps]);
 
-  const { yMin, yMax } = useMemo(() => {
-    let lo = Infinity;
-    let hi = -Infinity;
-    for (const points of clippedSeries) {
-      for (const [, v] of points) {
-        if (v < lo) {
-          lo = v;
-        }
-        if (v > hi) {
-          hi = v;
-        }
-      }
-    }
-    if (!isFinite(lo) || !isFinite(hi)) {
-      return { yMin: 0, yMax: 1 };
-    }
-    if (lo === hi) {
-      const pad = Math.abs(lo) * 0.1 || 1;
-      return { yMin: lo - pad, yMax: hi + pad };
-    }
-    const pad = (hi - lo) * 0.1;
-    return { yMin: lo - pad, yMax: hi + pad };
-  }, [clippedSeries]);
-
+  const leftDomain = useMemo(
+    () => LineChartBars_axisDomain(props.series, clippedSeries, "left", yDomain),
+    [clippedSeries, props.series]
+  );
+  const rightDomain = useMemo(
+    () => LineChartBars_axisDomain(props.series, clippedSeries, "right", yDomain),
+    [clippedSeries, props.series]
+  );
+  const { yMin, yMax } = leftDomain;
   const yRange = Math.max(1e-9, yMax - yMin);
 
   const xToPx = useCallback(
     (x: number): number => padLeft + ((x - xMin) / xRange) * plotWidth,
     [padLeft, xMin, xRange, plotWidth]
   );
+  const barWidth = useMemo(
+    () =>
+      LineChartBars_width(
+        clippedSeries.flatMap((points, i) => (props.series[i]?.mark === "bars" ? points.map(([t]) => xToPx(t)) : []))
+      ),
+    [clippedSeries, props.series, xToPx]
+  );
   const yToPx = useCallback(
     (y: number): number => padTop + plotHeight - ((y - yMin) / yRange) * plotHeight,
     [padTop, plotHeight, yMin, yRange]
+  );
+  const rightToPx = useCallback(
+    (y: number): number =>
+      padTop + plotHeight - ((y - rightDomain.yMin) / Math.max(1e-9, rightDomain.yMax - rightDomain.yMin)) * plotHeight,
+    [padTop, plotHeight, rightDomain]
+  );
+  const seriesYToPx = useCallback(
+    (series: ILineChartSeries | undefined) => (series?.axis === "right" ? rightToPx : yToPx),
+    [rightToPx, yToPx]
   );
   const pxToX = useCallback(
     (px: number): number => xMin + ((px - padLeft) / Math.max(1, plotWidth)) * xRange,
@@ -303,6 +364,10 @@ export const LineChart = forwardRef<ILineChartHandle, ILineChartProps>(function 
   );
 
   const yTicks = useMemo(() => niceTicks(yMin, yMax, 5), [yMin, yMax]);
+  const rightTicks = useMemo(
+    () => (hasRightAxis ? niceTicks(rightDomain.yMin, rightDomain.yMax, 5) : []),
+    [hasRightAxis, rightDomain]
+  );
   const xTicks = useMemo(() => {
     const targetCount = Math.max(2, Math.floor(plotWidth / 80));
     if (props.xAxisTicks) {
@@ -351,6 +416,7 @@ export const LineChart = forwardRef<ILineChartHandle, ILineChartProps>(function 
     setCursorAtPx,
     clearCursor,
     isInteractive: props.isInteractive !== false,
+    onInteract: props.onInteract,
   });
 
   useImperativeHandle(
@@ -368,15 +434,7 @@ export const LineChart = forwardRef<ILineChartHandle, ILineChartProps>(function 
   const cursorX = cursorTimestamp != null ? xToPx(cursorTimestamp) : null;
 
   const yAxisFormatter = props.yAxisFormatter || ((v: number) => `${Math.round(v * 100) / 100}`);
-
-  const programLinePositions = useMemo(() => {
-    if (!props.programLines) {
-      return [];
-    }
-    return props.programLines
-      .map<[number, string]>((p) => [xToPx(p[0]), p[1]])
-      .filter(([px]) => px >= padLeft && px <= padLeft + plotWidth);
-  }, [props.programLines, xToPx, padLeft, plotWidth]);
+  const rightAxisFormatter = props.rightAxisFormatter || yAxisFormatter;
 
   const renderSvg = width > 0 && plotHeight > 0;
   const reactId = useId();
@@ -424,6 +482,18 @@ export const LineChart = forwardRef<ILineChartHandle, ILineChartProps>(function 
                   </G>
                 );
               })}
+              {rightTicks.map((t, i) => (
+                <SvgText
+                  key={`r-${i}`}
+                  x={padLeft + plotWidth + 6}
+                  y={rightToPx(t) + 3}
+                  fill={colors.axisText}
+                  fontSize={10}
+                  textAnchor="start"
+                >
+                  {rightAxisFormatter(t)}
+                </SvgText>
+              ))}
             </G>
 
             <G>
@@ -494,27 +564,6 @@ export const LineChart = forwardRef<ILineChartHandle, ILineChartProps>(function 
               })}
             </G>
 
-            <G clipPath={`url(#${clipId})`}>
-              {programLinePositions.map(([px, name], i) => {
-                const labelX = px + 3;
-                const labelY = padTop + 4;
-                return (
-                  <G key={`prog-${i}`}>
-                    <Line x1={px} x2={px} y1={padTop} y2={padTop + plotHeight} stroke={colors.grid} strokeWidth={1} />
-                    <SvgText
-                      x={labelX}
-                      y={labelY}
-                      fill={colors.secondary}
-                      fontSize={9}
-                      transform={`rotate(90, ${labelX}, ${labelY})`}
-                    >
-                      {name}
-                    </SvgText>
-                  </G>
-                );
-              })}
-            </G>
-
             <G>
               <Line
                 x1={padLeft}
@@ -539,7 +588,39 @@ export const LineChart = forwardRef<ILineChartHandle, ILineChartProps>(function 
                 if (!s.show) {
                   return null;
                 }
-                const d = buildPath(clippedSeries[i], xToPx, yToPx);
+                const toPx = seriesYToPx(s);
+                if (s.mark === "bars") {
+                  const zeroPx = toPx(0);
+                  return (
+                    <G key={`series-${i}`}>
+                      {clippedSeries[i].map(([t, v], j) => {
+                        const valuePx = toPx(v);
+                        return (
+                          <Rect
+                            key={j}
+                            x={xToPx(t) - barWidth / 2}
+                            y={Math.min(valuePx, zeroPx)}
+                            width={barWidth}
+                            height={Math.max(1, Math.abs(zeroPx - valuePx))}
+                            rx={Math.min(3, barWidth / 4)}
+                            fill={s.color}
+                            fillOpacity={0.85}
+                          />
+                        );
+                      })}
+                    </G>
+                  );
+                }
+                if (s.mark === "dots" || clippedSeries[i].length === 1) {
+                  return (
+                    <G key={`series-${i}`}>
+                      {clippedSeries[i].map(([t, v], j) => (
+                        <Circle key={j} cx={xToPx(t)} cy={toPx(v)} r={2.5} fill={s.color} />
+                      ))}
+                    </G>
+                  );
+                }
+                const d = buildPath(clippedSeries[i], xToPx, toPx);
                 if (!d) {
                   return null;
                 }
@@ -570,7 +651,7 @@ export const LineChart = forwardRef<ILineChartHandle, ILineChartProps>(function 
                     <Circle
                       key={`cursor-${i}`}
                       cx={cursorX}
-                      cy={yToPx(v)}
+                      cy={seriesYToPx(s)(v)}
                       r={3.5}
                       fill={s.color}
                       stroke={colors.background}

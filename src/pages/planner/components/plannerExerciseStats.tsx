@@ -5,8 +5,6 @@ import { Text } from "../../../components/primitives/text";
 import { ExerciseImage } from "../../../components/exerciseImage";
 import {
   IExercise,
-  Exercise_findByName,
-  Exercise_find,
   Exercise_targetMuscles,
   Exercise_synergistMuscles,
   Exercise_targetMusclesGroups,
@@ -14,7 +12,8 @@ import {
   Exercise_toExternalUrl,
 } from "../../../models/exercise";
 import { Weight_rpeMultiplier } from "../../../models/weight";
-import { ISettings } from "../../../types";
+import { Rm1Formula_fromSettings } from "../../../models/rm1Formula";
+import { I1RMFormula, ISettings } from "../../../types";
 import {
   PlannerProgramExercise_numberOfSets,
   PlannerProgramExercise_numberOfSetsThisWeek,
@@ -29,13 +28,9 @@ import { lb } from "lens-shmens";
 import { PlannerKey_fromPlannerExercise } from "../plannerKey";
 import { IconExternalLink } from "../../../components/icons/iconExternalLink";
 import { ExerciseImageUtils_exists } from "../../../models/exerciseImage";
-import {
-  SendMessage_isIos,
-  SendMessage_isAndroid,
-  SendMessage_toIos,
-  SendMessage_toAndroid,
-} from "../../../utils/sendMessage";
 import { Muscle_getMuscleGroupName } from "../../../models/muscle";
+import { PlannerSidePanelStats_findExercise } from "../models/plannerSidePanelStats";
+import { PlannerExerciseSwap_openByKey } from "../models/plannerExerciseSwap";
 import { useRem } from "../../../utils/useRem";
 
 interface IPlannerExerciseStatsProps {
@@ -50,39 +45,8 @@ interface IPlannerExerciseStatsProps {
   onEditMuscleGroups?: () => void;
 }
 
-export function getExerciseForStats(
-  weekIndex: number,
-  dayIndex: number,
-  exerciseLine: number,
-  evaluatedWeeks: IPlannerEvalResult[][],
-  settings: ISettings
-): { exercise: IExercise; evaluatedExercise: IPlannerProgramExercise } | undefined {
-  const evaluatedWeek = evaluatedWeeks[weekIndex];
-  const evaluatedDay = evaluatedWeek[dayIndex];
-
-  if (!evaluatedDay.success) {
-    return undefined;
-  }
-
-  const evaluatedExercise = evaluatedDay.data.find((e) => e.line === exerciseLine);
-  if (!evaluatedExercise) {
-    return undefined;
-  }
-
-  const customExercises = settings.exercises;
-  let exercise = Exercise_findByName(evaluatedExercise.name, customExercises);
-  if (!exercise) {
-    return undefined;
-  }
-  exercise = Exercise_find({ id: exercise.id, equipment: evaluatedExercise.equipment }, customExercises);
-  if (!exercise) {
-    return undefined;
-  }
-  return { exercise, evaluatedExercise };
-}
-
 export function PlannerExerciseStats(props: IPlannerExerciseStatsProps): JSX.Element {
-  const result = getExerciseForStats(
+  const result = PlannerSidePanelStats_findExercise(
     props.weekIndex,
     props.dayIndex,
     props.exerciseLine,
@@ -104,8 +68,9 @@ export function PlannerExerciseStats(props: IPlannerExerciseStatsProps): JSX.Ele
     .map((w) => Muscle_getMuscleGroupName(w, props.settings))
     .filter((w) => targetMuscleGroups.indexOf(w) === -1);
 
-  const intensityGraphData = getIntensityPerWeeks(props.evaluatedWeeks, props.dayIndex, exercise.name);
-  const volumeGraphData = getVolumePerWeeks(props.evaluatedWeeks, props.dayIndex, exercise.name);
+  const formula = Rm1Formula_fromSettings(props.settings);
+  const intensityGraphData = getIntensityPerWeeks(props.evaluatedWeeks, props.dayIndex, exercise.name, formula);
+  const volumeGraphData = getVolumePerWeeks(props.evaluatedWeeks, props.dayIndex, exercise.name, formula);
   const intensityKey = JSON.stringify(intensityGraphData);
   const volumeKey = JSON.stringify(volumeGraphData);
   const rem = useRem();
@@ -129,13 +94,7 @@ export function PlannerExerciseStats(props: IPlannerExerciseStatsProps): JSX.Ele
                 className="flex-row items-center mb-2"
                 onPress={() => {
                   const url = Exercise_toExternalUrl(exercise);
-                  if (SendMessage_isIos()) {
-                    SendMessage_toIos({ type: "openUrl", url });
-                  } else if (SendMessage_isAndroid()) {
-                    SendMessage_toAndroid({ type: "openUrl", url });
-                  } else {
-                    Linking.openURL(url).catch(() => undefined);
-                  }
+                  Linking.openURL(url).catch(() => undefined);
                 }}
               >
                 <Text className="text-lg font-bold underline text-text-link">{evaluatedExercise.name}</Text>
@@ -155,24 +114,11 @@ export function PlannerExerciseStats(props: IPlannerExerciseStatsProps): JSX.Ele
                   testID="planner-swap-exercise"
                   onClick={() => {
                     const exerciseKey = PlannerKey_fromPlannerExercise(evaluatedExercise, props.settings);
+                    const dayData = { week: props.weekIndex + 1, dayInWeek: props.dayIndex + 1 };
                     props.dispatch(
-                      [
-                        lb<IPlannerState>()
-                          .pi("ui")
-                          .p("modalExercise")
-                          .record({
-                            focusedExercise: {
-                              weekIndex: 0,
-                              dayIndex: 0,
-                              exerciseLine: 0,
-                            },
-                            types: [],
-                            muscleGroups: [],
-                            exerciseType: exercise,
-                            exerciseKey,
-                          }),
-                        lb<IPlannerState>().pi("ui").p("showExerciseStats").record(undefined),
-                      ],
+                      lb<IPlannerState>().recordModify((state) =>
+                        PlannerExerciseSwap_openByKey(state, props.settings, dayData, exerciseKey)
+                      ),
                       "Swap exercise"
                     );
                   }}
@@ -277,7 +223,8 @@ export function PlannerExerciseStats(props: IPlannerExerciseStatsProps): JSX.Ele
 function getIntensityPerWeeks(
   evaluatedWeeks: IPlannerEvalResult[][],
   dayIndex: number,
-  exerciseName: string
+  exerciseName: string,
+  formula: I1RMFormula
 ): [number[], number[]] {
   const data: [number[], number[]] = [[], []];
   for (let weekIndex = 0; weekIndex < evaluatedWeeks.length; weekIndex++) {
@@ -293,7 +240,7 @@ function getIntensityPerWeeks(
     const weights = PlannerProgramExercise_sets(exercise).map((s) => {
       const weight = s.percentage
         ? s.percentage * 100
-        : Weight_rpeMultiplier(s.repRange?.maxrep ?? 1, s.rpe ?? 10) * 100;
+        : Weight_rpeMultiplier(s.repRange?.maxrep ?? 1, s.rpe ?? 10, formula) * 100;
       return Number(weight.toFixed(2));
     });
     data[0].push(weekIndex + 1);
@@ -305,7 +252,8 @@ function getIntensityPerWeeks(
 function getVolumePerWeeks(
   evaluatedWeeks: IPlannerEvalResult[][],
   dayIndex: number,
-  exerciseName: string
+  exerciseName: string,
+  formula: I1RMFormula
 ): [number[], number[]] {
   const data: [number[], number[]] = [[], []];
   for (let weekIndex = 0; weekIndex < evaluatedWeeks.length; weekIndex++) {
@@ -325,7 +273,7 @@ function getVolumePerWeeks(
             return acc;
           }
           const reps = s.repRange.maxrep ?? 0;
-          const weight = s.percentage ? s.percentage * 100 : Weight_rpeMultiplier(reps, s.rpe ?? 10) * 100;
+          const weight = s.percentage ? s.percentage * 100 : Weight_rpeMultiplier(reps, s.rpe ?? 10, formula) * 100;
           return acc + s.repRange.numberOfSets * weight * reps;
         }, 0)
         .toFixed(2)

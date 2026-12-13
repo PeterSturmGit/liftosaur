@@ -1,6 +1,7 @@
 import React, { JSX } from "react";
 import { IPageWrapperProps, PageWrapper } from "./pageWrapper";
 import { Tailwind_markPageContext, TAILWIND_PAGE_MARKER_CLASS } from "../utils/tailwindConfig";
+import { PAGE_THEME_STORAGE_KEY, PageTheme_backgroundColor } from "../utils/pageTheme";
 
 Tailwind_markPageContext();
 
@@ -185,6 +186,7 @@ interface IProps<T> extends IPageWrapperProps {
   description?: string;
   ogDescription?: string;
   ogUrl?: string;
+  ogType?: "website" | "article";
   ogImage?: string;
   jsonLd?: IJsonLd[];
   data: T;
@@ -222,18 +224,13 @@ export function Page<T>(props: IProps<T>): JSX.Element {
         <link rel="shortcut icon" type="image/x-icon" href="/icons/favicon.ico" />
         <link rel="canonical" href={props.canonical} />
         <link rel="apple-touch-icon" href="/icons/icon512.png" />
-        <meta name="theme-color" content="#ffffff" />
+        <meta name="theme-color" content={PageTheme_backgroundColor("light")} />
         <meta name="description" content={props.description} />
         <script
           async
           type="text/javascript"
           src="https://appleid.cdn-apple.com/appleauth/static/jsapi/appleid/1/en_US/appleid.auth.js"
         ></script>
-        <script
-          dangerouslySetInnerHTML={{
-            __html: `!function(w,d){if(!w.rdt){var p=w.rdt=function(){p.sendEvent?p.sendEvent.apply(p,arguments):p.callQueue.push(arguments)};p.callQueue=[];var t=d.createElement("script");t.src="https://www.redditstatic.com/ads/pixel.js",t.async=!0;var s=d.getElementsByTagName("script")[0];s.parentNode.insertBefore(t,s)}}(window,document);rdt('init','t2_hoob2');rdt('track', 'PageVisit');`,
-          }}
-        />
         <script async src="https://www.googletagmanager.com/gtag/js?id=G-98XGEN6RQK"></script>
         <script
           dangerouslySetInnerHTML={{
@@ -242,6 +239,13 @@ export function Page<T>(props: IProps<T>): JSX.Element {
           function gtag() {
             dataLayer.push(arguments);
           }
+          gtag("consent", "default", {
+            ad_storage: "denied",
+            ad_user_data: "denied",
+            ad_personalization: "denied",
+            analytics_storage: "denied",
+            wait_for_update: 500,
+          });
           gtag("js", new Date());
           gtag("config", "G-98XGEN6RQK", { 'anonymize_ip': true });`,
           }}
@@ -250,12 +254,12 @@ export function Page<T>(props: IProps<T>): JSX.Element {
         <meta property="og:description" content={props.ogDescription || props.description} />
         <meta property="fb:app_id" content="3448767138535273" />
         {props.ogUrl && <meta property="og:url" content={props.ogUrl} />}
-        <meta property="og:type" content="website" />
+        <meta property="og:type" content={props.ogType || "website"} />
         {props.ogImage && <meta property="og:image" content={props.ogImage} />}
         <meta property="twitter:card" content="summary_large_image" />
         <script dangerouslySetInnerHTML={{ __html: applyThemeBeforePaint() }} />
         <script dangerouslySetInnerHTML={{ __html: rollbar() }} />
-        <script dangerouslySetInnerHTML={{ __html: storeUtmInLocalStorage() }} />
+        <script defer src={`/consent.js?version=${commitHash}`}></script>
         {props.jsonLd?.map((ld, i) => (
           <script
             key={i}
@@ -307,7 +311,7 @@ export function Page<T>(props: IProps<T>): JSX.Element {
         <div id="data" style={{ display: "none" }}>
           {JSON.stringify(props.data)}
         </div>
-        {props.js.map((js) => (
+        {["common", ...props.js].map((js) => (
           <script key={js} src={`/${js}.js?version=${commitHash}`}></script>
         ))}
         <div id="modal"></div>
@@ -343,9 +347,13 @@ function applyThemeBeforePaint(): string {
   return `
     (function() {
       try {
+        var stored = null;
+        try {
+          stored = window.localStorage.getItem("${PAGE_THEME_STORAGE_KEY}");
+        } catch (e) {}
         var theme;
-        if (typeof window.lftSystemDarkMode === "boolean") {
-          theme = window.lftSystemDarkMode ? "dark" : "light";
+        if (stored === "dark" || stored === "light") {
+          theme = stored;
         } else if (window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches) {
           theme = "dark";
         } else {
@@ -354,25 +362,11 @@ function applyThemeBeforePaint(): string {
         var root = document.documentElement;
         root.classList.add(theme);
         root.classList.remove(theme === "dark" ? "light" : "dark");
+        var meta = document.querySelector('meta[name="theme-color"]');
+        if (meta) {
+          meta.setAttribute("content", theme === "dark" ? "${PageTheme_backgroundColor("dark")}" : "${PageTheme_backgroundColor("light")}");
+        }
       } catch (e) {}
     })();
   `;
-}
-
-function storeUtmInLocalStorage(): string {
-  return `
-    (function() {
-      if (typeof window === "undefined" || typeof window.localStorage === "undefined") {
-        return;
-      }
-      var params = new URL(window.location.href).searchParams;
-      var utmParams = ['utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 'utm_term'];
-      utmParams.forEach(function(param) {
-        var value = params.get(param);
-        if (value) {
-          window.localStorage.setItem(param, value);
-        }
-      });
-    })();
-    `;
 }

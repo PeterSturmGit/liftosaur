@@ -14,6 +14,8 @@ import { IconYoutube } from "./icons/iconYoutube";
 import { IconGooglePlay } from "./icons/iconGooglePlay";
 import { IconSpinner } from "./icons/iconSpinner";
 import { Tailwind_semantic } from "../utils/tailwindConfig";
+import { track } from "../utils/posthog";
+import { ThemeToggle } from "./themeToggle";
 
 export function TopNavMenu(props: {
   client: Window["fetch"];
@@ -47,9 +49,10 @@ export function TopNavMenu(props: {
             <div className={`text-xl font-bold ${props.isWhite ? "text-text-alwayswhite" : ""}`}>Liftosaur</div>
           </div>
           {props.mobileRight}
-          <div>
+          <div className="flex flex-row items-center gap-2">
+            <ThemeToggle isWhite={props.isWhite} />
             <button
-              className="p-2 align-middle bg-background-default rounded-lg nm-navbar-hamburger"
+              className="p-2 align-middle bg-background-default rounded-lg nm-navbar-hamburger leading-none"
               onClick={() => setIsMenuOpen(true)}
             >
               <IconHamburger />
@@ -75,12 +78,15 @@ export function TopNavMenu(props: {
                   </div>
                   <div className="text-xl font-bold">Liftosaur</div>
                 </div>
-                <button className="p-2" onClick={() => setIsMenuOpen(false)}>
-                  <IconClose size={20} color={Tailwind_semantic().text.primary} />
-                </button>
+                <div className="flex items-center">
+                  <ThemeToggle />
+                  <button className="p-2" onClick={() => setIsMenuOpen(false)}>
+                    <IconClose size={20} color={Tailwind_semantic().text.primary} />
+                  </button>
+                </div>
               </div>
               <div className="flex flex-col gap-4 mb-6">
-                {getMenuItems(isLoggedIn).map(([text, link]) => (
+                {getMenuItems(props.account, isLoggedIn).map(([text, link]) => (
                   <a key={text} className="font-semibold no-underline" href={link} onClick={() => setIsMenuOpen(false)}>
                     {text}
                   </a>
@@ -110,18 +116,22 @@ export function TopNavMenu(props: {
                 )}
               </div>
               <div className="flex flex-col gap-3 mb-8">
-                <Onelink className="flex items-center gap-3 text-text-primary no-underline">
+                <Onelink
+                  className="flex items-center gap-3 text-text-primary no-underline"
+                  onClick={() => track({ redditname: "Lead", googlename: "outbound_click" })}
+                >
                   <IconApple color={Tailwind_semantic().text.primary} />
                   <span className="text-base">App Store</span>
                 </Onelink>
-                <a
-                  href="https://play.google.com/store/apps/details?id=com.liftosaur.www.twa"
+                <Onelink
+                  type="android"
                   target="_blank"
                   className="flex items-center gap-3 text-text-primary no-underline"
+                  onClick={() => track({ redditname: "Lead", googlename: "outbound_click" })}
                 >
                   <IconGooglePlay size={20} color={Tailwind_semantic().text.primary} />
                   <span className="text-base">Google Play</span>
-                </a>
+                </Onelink>
               </div>
               <div className="pt-6 border-t border-border-neutral">
                 <div className="flex items-center justify-center gap-5">
@@ -148,6 +158,7 @@ export function TopNavMenu(props: {
           current={props.current}
           onAccountClick={() => setIsAccountModalOpen(true)}
           isLoggedIn={isLoggedIn}
+          account={props.account}
           isWhite={props.isWhite}
         />
       </div>
@@ -162,15 +173,19 @@ export function TopNavMenu(props: {
   );
 }
 
-function getMenuItems(isLoggedIn: boolean): readonly (readonly [string, string, string?])[] {
+function getMenuItems(
+  account: IAccount | undefined,
+  isLoggedIn: boolean
+): readonly (readonly [string, string, string?])[] {
   return [
     ["Programs", "/programs"],
     ["Exercises", "/exercises"],
     ["Web Editor", "/planner"],
     ["Docs", "/doc"],
     ["Blog", "/blog"],
-    ["AI Helper", "/ai/prompt"],
-    ...(isLoggedIn ? [["My Programs", "/user/programs"] as const] : []),
+    ...(isLoggedIn ? [["My Programs", "/user/programs"] as const, ["Dashboards", "/user/dashboards"] as const] : []),
+    ...(isLoggedIn && account?.hasFriends ? [["Friends", "/user/friends"] as const] : []),
+    ...(isLoggedIn && account?.affiliateEnabled ? [["Affiliate Stats", "/user/affiliates"] as const] : []),
   ];
 }
 
@@ -178,6 +193,7 @@ interface IDesktopNavProps {
   current?: string;
   onAccountClick: () => void;
   isLoggedIn: boolean;
+  account?: IAccount;
   isWhite?: boolean;
   maxWidth: number;
 }
@@ -202,7 +218,7 @@ function DesktopNav(props: IDesktopNavProps): JSX.Element {
         </a>
         <div className="flex items-center gap-4">
           <ul className="flex flex-wrap items-center justify-end leading-none list-none gap-x-4">
-            {getMenuItems(props.isLoggedIn).map(([text, link, hideClass]) => (
+            {getMenuItems(props.account, props.isLoggedIn).map(([text, link, hideClass]) => (
               <li key={text} className={`list-none ${hideClass || ""}`}>
                 {props.current === link ? (
                   <span
@@ -256,6 +272,7 @@ function DesktopNav(props: IDesktopNavProps): JSX.Element {
                 Sign In
               </button>
             )}
+            <ThemeToggle isWhite={props.isWhite} />
           </div>
         </div>
       </div>

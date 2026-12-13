@@ -28,9 +28,9 @@ import { INavCommon } from "../models/state";
 import { useNavOptions } from "../navigation/useNavOptions";
 import { Input } from "./input";
 import { IconFilter } from "./icons/iconFilter";
-import { SendMessage_toIosAndAndroid } from "../utils/sendMessage";
 import { HealthSync_eligibleForAppleHealth, HealthSync_eligibleForGoogleHealth } from "../lib/healthSync";
 import { MenuItemEditable } from "./menuItemEditable";
+import { DatePicker } from "./datePicker";
 
 interface IProps {
   dispatch: IDispatch;
@@ -43,12 +43,6 @@ interface IUpdates {
   bodyfat?: IPercentage;
   weight?: IWeight;
   waist?: ILength;
-}
-
-interface IHealthUpdates {
-  bodyfat?: string;
-  weight?: string;
-  waist?: string;
 }
 
 type IValuesRef = React.MutableRefObject<Partial<Record<IStatsKey, string>>>;
@@ -89,6 +83,7 @@ export function ScreenStats(props: IProps): JSX.Element {
   const [syncToAppleHealth, setSyncToAppleHealth] = useState(!!props.settings.appleHealthSyncMeasurements);
   const [syncToGoogleHealth, setSyncToGoogleHealth] = useState(!!props.settings.googleHealthSyncMeasurements);
   const [clearKey, setClearKey] = useState(0);
+  const [pickedTimestamp, setPickedTimestamp] = useState<number | undefined>(undefined);
 
   const initialValues: Partial<Record<IStatsKey, string>> = {};
   for (const key of ObjectUtils_keys(lastWeightStats)) {
@@ -174,7 +169,7 @@ export function ScreenStats(props: IProps): JSX.Element {
   }
 
   function save(): void {
-    const timestamp = Date.now();
+    const timestamp = pickedTimestamp ?? Date.now();
     let updates: IUpdates = { ...saveWeight(timestamp) };
     updates = { ...updates, ...saveLength(timestamp) };
     updates = { ...updates, ...savePercentage(timestamp) };
@@ -182,8 +177,6 @@ export function ScreenStats(props: IProps): JSX.Element {
       (HealthSync_eligibleForAppleHealth() && syncToAppleHealth) ||
       (HealthSync_eligibleForGoogleHealth() && syncToGoogleHealth)
     ) {
-      const updatesForHealthSync = getUpdatesForHealthSync(updates, timestamp);
-      SendMessage_toIosAndAndroid({ type: "finishMeasurements", ...updatesForHealthSync });
       props.dispatch(
         Thunk_saveMeasurementsToHealth({
           bodyweight: updates.weight,
@@ -194,20 +187,6 @@ export function ScreenStats(props: IProps): JSX.Element {
       );
     }
     props.dispatch(Thunk_pullScreen());
-  }
-
-  function getUpdatesForHealthSync(updates: IUpdates, timestamp: number): IHealthUpdates {
-    const healthSyncUpdates: IHealthUpdates = {};
-    ObjectUtils_keys(updates).forEach((key) => {
-      if (key === "weight") {
-        healthSyncUpdates[key] = JSON.stringify({ value: updates[key], timestamp });
-      } else if (key === "bodyfat") {
-        healthSyncUpdates[key] = JSON.stringify({ value: updates[key], timestamp });
-      } else if (key === "waist") {
-        healthSyncUpdates[key] = JSON.stringify({ value: updates[key], timestamp });
-      }
-    });
-    return healthSyncUpdates;
   }
 
   useNavOptions({
@@ -227,7 +206,7 @@ export function ScreenStats(props: IProps): JSX.Element {
   });
 
   return (
-    <View className="px-4">
+    <View className="px-gutter">
       <Text className="py-2 text-sm text-text-secondary">
         All fields are optional, input only the fields you want this time. Empty fields won't be added.
       </Text>
@@ -245,6 +224,10 @@ export function ScreenStats(props: IProps): JSX.Element {
         >
           Clear All Fields
         </Button>
+      </View>
+      <View className="flex-row items-center justify-center my-2">
+        <Text className="mr-2 text-xs text-text-secondary">Date</Text>
+        <DatePicker testID="input-stats-add-date" value={pickedTimestamp ?? Date.now()} onChange={setPickedTimestamp} />
       </View>
       {statsEnabled.length.neck && (
         <SingleLine>
@@ -530,6 +513,7 @@ function StatInput(props: IStatInputProps): JSX.Element {
       placeholder="e.g. 10"
       min={0}
       step="0.01"
+      changeType="oninput"
       tabIndex={1}
       data-testid={`input-stats-${testName}`}
       testID={`input-stats-${testName}`}

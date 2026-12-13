@@ -1,43 +1,52 @@
 import NativeLiftosaurTimer from "../specs/NativeLiftosaurTimer";
+import { INativeTimerStartParams, INotificationPermission, ITimerBridge } from "./timerBridge";
 
-export type INativeTimerStartParams = {
-  duration: number;
-  title: string;
-  subtitleHeader: string;
-  subtitle: string;
-  bodyHeader: string;
-  body: string;
-  volume: number;
-  vibration: boolean;
-  ignoreDoNotDisturb: boolean;
-};
+export type { INativeTimerStartParams } from "./timerBridge";
 
-const scheduledHandlers = new Set<() => void>();
+export class TimerBridge implements ITimerBridge {
+  private readonly scheduledHandlers = new Set<() => void>();
 
-export function NativeTimerBridge_startTimer(params: INativeTimerStartParams): void {
-  NativeLiftosaurTimer.startTimer(params)
-    .then((result) => {
-      if (result?.scheduled) {
-        scheduledHandlers.forEach((h) => h());
-      }
-    })
-    .catch((e) => {
-      console.warn("NativeLiftosaurTimer.startTimer failed", e);
-    });
-}
+  public async getNotificationPermission(): Promise<INotificationPermission> {
+    return NativeLiftosaurTimer.getNotificationPermission().catch(() => "unavailable" as const);
+  }
 
-export function NativeTimerBridge_stopTimer(): void {
-  NativeLiftosaurTimer.stopTimer().catch(() => {});
-}
+  public async requestNotificationPermission(): Promise<INotificationPermission> {
+    return NativeLiftosaurTimer.requestNotificationPermission().catch(() => "unavailable" as const);
+  }
 
-export function NativeTimerBridge_playSound(volume: number, vibration: boolean): boolean {
-  NativeLiftosaurTimer.playSound(volume, vibration).catch(() => {});
-  return true;
-}
+  public startTimer(params: INativeTimerStartParams): void {
+    NativeLiftosaurTimer.startTimer(params)
+      .then((result) => {
+        if (result?.scheduled) {
+          this.scheduledHandlers.forEach((h) => h());
+        }
+      })
+      .catch((e) => {
+        console.warn("NativeLiftosaurTimer.startTimer failed", e);
+      });
+  }
 
-export function NativeTimerBridge_subscribeOnScheduled(handler: () => void): () => void {
-  scheduledHandlers.add(handler);
-  return () => {
-    scheduledHandlers.delete(handler);
-  };
+  public stopTimer(): void {
+    NativeLiftosaurTimer.stopTimer().catch(() => {});
+  }
+
+  public playSound(volume: number, vibration: boolean, sound: string): boolean {
+    NativeLiftosaurTimer.playSound(volume, vibration, sound).catch(() => {});
+    return true;
+  }
+
+  public subscribeOnScheduled(handler: () => void): () => void {
+    this.scheduledHandlers.add(handler);
+    return () => {
+      this.scheduledHandlers.delete(handler);
+    };
+  }
+
+  public scheduleReminder(duration: number, title: string, body: string): void {
+    NativeLiftosaurTimer.scheduleReminder(duration, title, body).catch(() => {});
+  }
+
+  public cancelReminder(): void {
+    NativeLiftosaurTimer.cancelReminder().catch(() => {});
+  }
 }

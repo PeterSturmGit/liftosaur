@@ -23,6 +23,8 @@ RCT_EXPORT_MODULE(LiftosaurTimer)
                                                volume:params.volume()
                                             vibration:params.vibration()
                                    ignoreDoNotDisturb:params.ignoreDoNotDisturb()
+                                         timerSinceMs:params.timerSinceMs()
+                                         timerSeconds:params.timerSeconds()
                                            completion:^(BOOL scheduled, NSString * _Nullable missingPermission) {
     NSMutableDictionary *result = [NSMutableDictionary dictionary];
     result[@"scheduled"] = @(scheduled);
@@ -65,9 +67,10 @@ RCT_EXPORT_MODULE(LiftosaurTimer)
 
 - (void)playSound:(double)volume
         vibration:(BOOL)vibration
+            sound:(NSString *)sound
           resolve:(RCTPromiseResolveBlock)resolve
            reject:(RCTPromiseRejectBlock)reject {
-  [[LiftosaurTimerImpl shared] playSoundWithVolume:volume vibration:vibration];
+  [[LiftosaurTimerImpl shared] playSoundWithVolume:volume vibration:vibration sound:sound];
   resolve(nil);
 }
 

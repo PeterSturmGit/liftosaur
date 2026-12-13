@@ -1,6 +1,6 @@
 import { Service } from "../api/service";
 import { IAudioInterface } from "../lib/audioInterface";
-import { IPlannerState, IPlannerExerciseState } from "../pages/planner/models/types";
+import { IPlannerState } from "../pages/planner/models/types";
 import { IDispatch } from "../ducks/types";
 import { Storage_getDefault } from "../models/storage";
 import { ILensRecordingPayload } from "lens-shmens";
@@ -24,17 +24,37 @@ import type { NavigationContainerRef } from "@react-navigation/native";
 import type { IRootStackParamList } from "../navigation/types";
 import type { IScreenData } from "./screen";
 import type { IProgramPreviewPlaygroundState } from "../components/preview/programPreviewPlaygroundSetup";
-import type { IIapAdapter } from "../utils/iapAdapter";
+import type { IIapActiveSubscription, IIapAdapter } from "../utils/iapAdapter";
 import type { IHealthAdapter } from "../utils/healthAdapter";
+import type { IPushSync } from "../utils/pushSyncAdapter";
+import type { Persistence } from "../utils/persistence";
+import type { ITimerBridge } from "../utils/timerBridge";
+import type { IWorkoutBridge } from "../utils/workoutBridge";
+import type { IWatchBridge } from "../utils/watchBridge";
+import type { IKeychain } from "../utils/keychain";
+import type { IWorkoutMirroring } from "../utils/workoutMirroring";
+import type { IHeartRateStore } from "../utils/heartRateStore";
+import type { ILoginConflictRequest, LoginConflictPrompt } from "../utils/loginConflictPrompt";
+import type { ISocialState } from "./socialState";
+import type { IProgramEditsResponse } from "./friendProgram";
 
 export type IEnv = {
   service: Service;
   audio: IAudioInterface;
   queue: AsyncQueue;
+  persistence: Persistence;
   navigationRef?: NavigationContainerRef<IRootStackParamList>;
   getCurrentScreenData?: () => IScreenData | undefined;
   iap?: IIapAdapter;
   health?: IHealthAdapter;
+  push?: IPushSync;
+  timer: ITimerBridge;
+  workout: IWorkoutBridge;
+  watch: IWatchBridge;
+  keychain: IKeychain;
+  mirroring: IWorkoutMirroring;
+  heartRate: IHeartRateStore;
+  loginConflict: LoginConflictPrompt;
 };
 
 export interface INotification {
@@ -47,8 +67,12 @@ export interface INavCommon {
   userId?: string;
   currentProgram?: IProgram;
   isOngoingProgress: boolean;
+  isThanksgivingPromo?: boolean;
   stats: IStats;
   settings: ISettings;
+  pendingFollowRequests?: number;
+  unseenProgramEdits?: number;
+  programEdits?: IProgramEditsResponse;
 }
 
 export interface ILoadingItem {
@@ -113,17 +137,30 @@ export interface IAttributionData {
   ad: string;
 }
 
-export type ITourId = "workout" | "program" | "editProgramExercise";
+export type ITourId = "workout" | "program";
 
 export interface IStateTour {
   id: ITourId;
   enforced: boolean;
+  // Screen the tour was started on. Step `condition`s resolve the active screen
+  // via getCurrentScreenData(), which returns the tour modal once it's open — so
+  // they're evaluated against this snapshot instead, keeping the steps shown in
+  // the modal consistent with the ones that triggered the tour.
+  screenData?: IScreenData;
+}
+
+export interface ILastSynced {
+  versions: IStorage["_versions"];
+  tempUserId: string;
+  serverVersionsFetchedAt: number;
 }
 
 export interface IState {
   user?: IUser;
   storage: IStorage;
-  lastSyncedStorage?: IStorage;
+  lastSynced?: ILastSynced;
+  loginDecisionPending?: boolean;
+  loginConflictRequest?: ILoginConflictRequest;
   programs: IProgram[];
   programsIndex: IProgramIndexEntry[];
   notification?: INotification;
@@ -133,6 +170,13 @@ export interface IState {
   loading: ILoading;
   defaultEquipmentExpanded?: IEquipment;
   subscriptionLoading?: ISubscriptionLoading;
+  subscriptionStatus?: IIapActiveSubscription[];
+  subscriptionStatusLoading?: boolean;
+  // Ephemeral, NON-synced optimistic hint for a just-queued Android plan switch, bridging the gap until
+  // Google's deferred RTDN lands and the server reports `pendingProduct` authoritatively. Session-only
+  // (not persisted/synced) and time-boxed via `until` so it can't drift like the old synced flag did.
+  subscriptionPendingHint?: { productId: string; until: number };
+  ownedLifetime?: boolean;
   progress: Partial<Record<number, IHistoryRecord>>;
   previewProgram?: {
     id: string;
@@ -147,6 +191,8 @@ export interface IState {
   adminKey?: string;
   showWhatsNew?: boolean;
   showSignupRequest?: boolean;
+  showHearAboutUs?: boolean;
+  toast?: string;
   tour?: IStateTour;
   scrollToHistoryRecordId?: number;
   freshMigrations: boolean;
@@ -156,11 +202,11 @@ export interface IState {
   selectedGymId?: string;
   appleOffer?: IAppleOffer;
   googleOffer?: IGoogleOffer;
-  deviceId?: string;
+  deviceId: string;
   editProgramStates: Record<string, IPlannerState>;
-  editProgramExerciseStates: Record<string, IPlannerExerciseState>;
   playgroundState?: IProgramPreviewPlaygroundState;
   importPreview?: IImportPreview;
+  social?: ISocialState;
 }
 
 export interface IImportPreview {
@@ -170,7 +216,7 @@ export interface IImportPreview {
 
 export interface ILocalStorage {
   storage?: IStorage;
-  lastSyncedStorage?: IStorage;
+  lastSynced?: ILastSynced;
   editDay?: IProgramDay;
 }
 
@@ -179,7 +225,7 @@ export function buildState(args: {
   notification?: INotification;
   userId?: string;
   nosync?: boolean;
-  deviceId?: string;
+  deviceId: string;
 }): IState {
   return {
     progress: {},
@@ -195,7 +241,6 @@ export function buildState(args: {
     nosync: !!args.nosync,
     deviceId: args.deviceId,
     editProgramStates: {},
-    editProgramExerciseStates: {},
   };
 }
 

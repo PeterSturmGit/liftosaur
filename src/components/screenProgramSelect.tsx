@@ -2,7 +2,8 @@ import { JSX, ReactNode } from "react";
 import { View, Pressable, Image } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Text } from "./primitives/text";
-import { Svg, Path } from "./primitives/svg";
+import { Path } from "./primitives/svg";
+import { IconSvg } from "./icons/iconSvg";
 import { IDispatch } from "../ducks/types";
 import { ISettings } from "../types";
 import { useNavOptions } from "../navigation/useNavOptions";
@@ -15,6 +16,7 @@ import { emptyProgramId, Program_selectProgramAndGoHome } from "../models/progra
 import { IconEquipmentKettlebell } from "./icons/iconEquipmentKettlebell";
 import { Tailwind_semantic } from "../utils/tailwindConfig";
 import { ImagePreloader_uri } from "../utils/imagePreloader";
+import { useTrackClick } from "../utils/clickTracking";
 
 interface IScreenProgramSelectProps {
   dispatch: IDispatch;
@@ -32,6 +34,7 @@ interface IOption {
 export function ScreenProgramSelect(props: IScreenProgramSelectProps): JSX.Element {
   useNavOptions({ navHidden: true });
   const insets = useSafeAreaInsets();
+  const trackClick = useTrackClick();
 
   const options: IOption[] = [
     {
@@ -69,7 +72,7 @@ export function ScreenProgramSelect(props: IScreenProgramSelectProps): JSX.Eleme
       className="flex flex-col flex-1 bg-background-default"
       style={{ paddingTop: insets.top, paddingBottom: insets.bottom }}
     >
-      <View className="flex-1 px-4 pt-8 pb-4">
+      <View className="flex-1 px-gutter pt-8 pb-4">
         <View className="items-center p-4">
           <Image
             source={{ uri: ImagePreloader_uri("/images/dinoprogramselect.png") }}
@@ -90,7 +93,10 @@ export function ScreenProgramSelect(props: IScreenProgramSelectProps): JSX.Eleme
                 className="flex-row items-center w-full gap-3 px-4 py-4 border rounded-xl bg-background-subtlecardpurple border-border-cardpurple nm-program-select"
                 data-testid={`program-select-${opt.key}`}
                 testID={`program-select-${opt.key}`}
-                onPress={opt.onClick}
+                onPress={() => {
+                  trackClick(`program-select-${opt.key}`, `ls-onboarding-program-${opt.key}`);
+                  opt.onClick();
+                }}
               >
                 <View>{opt.icon}</View>
                 <View className="flex-1">
@@ -98,7 +104,7 @@ export function ScreenProgramSelect(props: IScreenProgramSelectProps): JSX.Eleme
                   <Text className="text-xs text-text-secondary">{opt.description}</Text>
                 </View>
                 <View>
-                  <Svg width={16} height={16} viewBox="0 0 16 16" fill="none">
+                  <IconSvg width={16} height={16} viewBox="0 0 16 16" fill="none">
                     <Path
                       d="M6 4l4 4-4 4"
                       stroke={Tailwind_semantic().icon.neutral}
@@ -106,7 +112,7 @@ export function ScreenProgramSelect(props: IScreenProgramSelectProps): JSX.Eleme
                       strokeLinecap="round"
                       strokeLinejoin="round"
                     />
-                  </Svg>
+                  </IconSvg>
                 </View>
               </Pressable>
             ))}

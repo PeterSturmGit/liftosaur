@@ -1,12 +1,20 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { Reducer } from "react";
-import { Program_getProgram, Program_nextHistoryRecord, Program_evaluate } from "../models/program";
+import {
+  Program_getProgram,
+  Program_nextHistoryRecord,
+  Program_evaluate,
+  Program_getDayExerciseKeys,
+} from "../models/program";
 import { Dialog_alert } from "../utils/dialog";
 import {
   Progress_getProgress,
   Progress_getProgressById,
   Progress_completeSetAction,
   Progress_changeAmrapAction,
+  Progress_checkSetTimer,
+  Progress_closeTimedSet,
+  Progress_startSetTimerWork,
   Progress_setProgress,
   Progress_finishWorkout,
   Progress_isCurrent,
@@ -14,10 +22,11 @@ import {
   Progress_showUpdateDate,
   Progress_changeDate,
   Progress_stopTimer,
-  Progress_startTimer,
   Progress_getCurrentProgress,
+  Progress_daySetCounts,
   Progress_applyProgramDay,
   Progress_runInitialUpdateScripts,
+  Progress_isSetTimerCheckDue,
 } from "../models/progress";
 import {
   Storage_get,
@@ -36,12 +45,14 @@ import {
   IProgressMode,
   ISettings,
   IHistoryRecord,
+  IExerciseType,
   IPercentage,
   IProgramState,
   ISubscription,
   IStats,
 } from "../types";
-import { IndexedDBUtils_get, IndexedDBUtils_set } from "../utils/indexeddb";
+import { IndexedDBUtils_get } from "../utils/indexeddb";
+import { Persistence } from "../utils/persistence";
 import { basicBeginnerProgram } from "../programs/basicBeginnerProgram";
 import { AdminDebug_isDebugAccountId } from "../models/adminDebug";
 import { LogUtils_log } from "../utils/log";
@@ -56,27 +67,31 @@ import {
 import { UrlUtils_build } from "../utils/url";
 import { DateUtils_formatHHMMSS } from "../utils/date";
 import { IReducerOnAction } from "./types";
-import { Thunk_sync2 } from "./thunks";
+import { Thunk_sync2, Thunk_checkSetTimer, Thunk_saveWorkoutToHealth } from "./thunks";
+import { PushRegistration_identityChanged } from "../utils/pushRegistration";
 import { CollectionUtils_uniqBy, CollectionUtils_compact } from "../utils/collection";
 import { Subscriptions_cleanupOutdatedGooglePurchaseTokens } from "../utils/subscriptions";
 import { UndoingFlag_set } from "../utils/undoingFlag";
 import { Diagnostics_getLastActions, Diagnostics_recordAction, Diagnostics_setLastState } from "../utils/diagnostics";
 import { Exercise_toKey } from "../models/exercise";
-import { NativeWorkoutBridge_discardWorkout } from "../utils/nativeWorkoutBridge";
-import { NativeWatchBridge_sendDiscardWorkoutToWatch } from "../utils/nativeWatchBridge";
-import { NativeWorkoutMirroring_resetWatchWorkoutState } from "../utils/nativeWorkoutMirroringBridge";
-import { SendMessage_isIos } from "../utils/sendMessage";
+import { INativeEffect, NativeEffects_apply, NativeEffects_withoutWatchWorkout } from "../models/nativeEffects";
+import { History_resumeWorkout } from "../models/history";
+import { NotificationPrefs_reconcile, NotificationPrefs_reminder } from "../models/notificationPrefs";
 import { IPlannerProgramExercise } from "../pages/planner/models/types";
 import { IByExercise } from "../pages/planner/plannerEvaluator";
-import { EditProgramUiHelpers_getChangedKeys } from "../components/editProgram/editProgramUi/editProgramUiHelpers";
-import { History_deleteRecords } from "../models/history";
+import { History_deleteRecords, History_openAtExercise } from "../models/history";
+import { WorkoutOutcome_add, WorkoutOutcome_healthSaves } from "../models/workoutOutcome";
 import { lg } from "../utils/posthog";
 import { Equipment_getCurrentGym, Equipment_getEquipmentIdForExerciseType } from "../models/equipment";
 import { Stats_getCurrentMovingAverageBodyweight } from "../models/stats";
 import { Weight_build, Weight_eq } from "../models/weight";
 import { PerfTracker_recordEvent, PerfTracker_getSessionId } from "../utils/perfTracker";
 import { PerfEnabled_isEnabled, PerfEnabled_tier2 } from "../utils/perfEnabled";
+import { PerfProbe_onAction } from "../utils/perfSetCompleteProbe";
+import { HermesProfile_captureOnce } from "../utils/hermesProfile";
 import { PerfScorecard_recordAction } from "../utils/perfScorecard";
+import { EquipmentUnits_follow } from "../models/equipmentUnits";
+import { SocialState_forAccount } from "../models/socialState";
 
 declare let __COMMIT_HASH__: string;
 
@@ -98,7 +113,7 @@ declare let __HOST__: string;
 
 export async function getInitialState(
   client: Window["fetch"],
-  args?: { url?: URL; rawStorage?: string; storage?: IStorage; deviceId?: string }
+  args: { url?: URL; rawStorage?: string; localStorage?: ILocalStorage; storage?: IStorage; deviceId: string }
 ): Promise<IState> {
   const url =
     args?.url ||
@@ -109,6 +124,8 @@ export async function getInitialState(
   let storage: ILocalStorage | undefined;
   if (args?.storage) {
     storage = { storage: args.storage };
+  } else if (args?.localStorage != null) {
+    storage = args.localStorage;
   } else if (args?.rawStorage != null) {
     try {
       storage = JSON.parse(args.rawStorage);
@@ -124,7 +141,7 @@ export async function getInitialState(
         }
       : undefined;
 
-  const deviceId = args?.deviceId;
+  const deviceId = args.deviceId;
   if (storage != null && storage.storage != null) {
     const hasUnrunMigrations = unrunMigrations(storage.storage).length > 0;
     const maybeStorage = Storage_get(storage.storage, true);
@@ -150,7 +167,7 @@ export async function getInitialState(
       }
     }
 
-    const finalLastSyncedStorage: IStorage | undefined = storage.lastSyncedStorage;
+    const lastSynced = hasUnrunMigrations ? undefined : storage.lastSynced;
 
     // Handle migration from old localStorage format where progress was stored separately
     // Now progress is stored in storage.progress
@@ -164,7 +181,7 @@ export async function getInitialState(
 
     return {
       storage: finalStorage,
-      lastSyncedStorage: finalLastSyncedStorage,
+      lastSynced,
       progress: {},
       notification,
       loading: { items: {} },
@@ -177,7 +194,6 @@ export async function getInitialState(
       nosync: nosync || AdminDebug_isDebugAccountId(finalStorage.tempUserId),
       deviceId,
       editProgramStates: {},
-      editProgramExerciseStates: {},
     };
   }
   const newState = buildState({
@@ -185,7 +201,7 @@ export async function getInitialState(
     nosync,
     deviceId,
   });
-  LogUtils_log(newState.storage.tempUserId, "ls-initialize-user", {}, [], () => undefined);
+  LogUtils_log(newState.storage.tempUserId, "ls-initialize-user", {}, []);
   return newState;
 }
 
@@ -243,11 +259,44 @@ export type ICompleteSetAction = {
   mode: IProgressMode;
   forceUpdateEntryIndex: boolean;
   isExternal: boolean;
+  // Set when completing a timed set from its running clock: the elapsed seconds to record (the model
+  // otherwise derives it from setTimerModal.startedAt), and whether to keep the clock running afterwards.
+  recordedSeconds?: number;
+  keepSetTimerRunning?: boolean;
+};
+
+// Polled by any surface (banner tick, rest-timer tick, live activity, watch) to drive time-based set
+// timer transitions: auto-fire when the work timer hits its target, or auto-advance after rest expires.
+// No-op (returns the same progress) when nothing is due.
+export type ICheckSetTimerAction = {
+  type: "CheckSetTimerAction";
+  programExercise?: IPlannerProgramExercise;
+  otherStates?: IByExercise<IProgramState>;
+  now?: number;
+  // When a playground timer auto-fires at its target, the completion must stay playground-scoped — otherwise
+  // it resumes/updates the real native workout (playground records have id 0 and read as "current").
+  isPlayground?: boolean;
+};
+
+export type IStartSetTimerWorkAction = {
+  type: "StartSetTimerWorkAction";
+  // A queued native tap can arrive long after the fact, and stamping it here would start the work clock
+  // late and silently shorten the set.
+  startedAt?: number;
+};
+
+// Discard the set timer banner (no recording); starts the deferred rest if the set was already logged.
+export type ICloseSetTimerAction = {
+  type: "CloseSetTimerAction";
+  // Playground has no rest timers, so closing a logged set-timer there must not start a deferred rest.
+  isPlayground?: boolean;
 };
 
 export type IFinishProgramDayAction = {
   type: "FinishProgramDayAction";
   id: number;
+  startTime: number;
+  healthSync: boolean;
 };
 
 export type IStartProgramDayAction = {
@@ -292,24 +341,26 @@ export type IReplaceStateAction = {
 export type IEditHistoryRecordAction = {
   type: "EditHistoryRecord";
   historyRecord: IHistoryRecord;
-};
-
-export type IStartTimer = {
-  type: "StartTimer";
-  timestamp: number;
-  mode: IProgressMode;
-  entryIndex: number;
-  setIndex: number;
-  timer?: number;
+  exerciseType?: IExerciseType;
 };
 
 export type IStopTimer = {
   type: "StopTimer";
 };
 
+export type IResumeWorkoutAction = {
+  type: "ResumeWorkoutAction";
+  isPlayground: boolean;
+  hasSubscription: boolean;
+};
+
 export type IApplyProgramChangesToProgress = {
   type: "ApplyProgramChangesToProgress";
   programExerciseIds?: string[];
+  // Set only where the program itself changed, which is the only place that can know what the day looked like
+  // before. Without it the pass is value-only — see `Progress_applyProgramDay`.
+  oldDayKeys?: string[];
+  oldSetCounts?: Partial<Record<string, number>>;
 };
 
 export type IUpdateProgressAction = {
@@ -318,7 +369,13 @@ export type IUpdateProgressAction = {
   desc: string;
 };
 
-export type ICardsAction = ICompleteSetAction | IChangeAMRAPAction | IUpdateProgressAction;
+export type ICardsAction =
+  | ICompleteSetAction
+  | IChangeAMRAPAction
+  | IUpdateProgressAction
+  | ICheckSetTimerAction
+  | ICloseSetTimerAction
+  | IStartSetTimerWorkAction;
 
 export type IAction =
   | ICardsAction
@@ -333,14 +390,12 @@ export type IAction =
   | IConfirmDate
   | ILoginAction
   | ILogoutAction
-  | IStartTimer
   | IStopTimer
+  | IResumeWorkoutAction
   | IUpdateStateAction
   | IReplaceStateAction
   | IUpdateSettingsAction
   | IApplyProgramChangesToProgress;
-
-let timerId: number | undefined = undefined;
 
 function isExternalStorageMerge(action: unknown): boolean {
   return (
@@ -364,6 +419,51 @@ export function defaultOnActions(env: IEnv): IReducerOnAction[] {
       }
     },
     (dispatch, action, oldState, newState) => {
+      const units = newState.storage.settings.units;
+      if (oldState.storage.settings.units === units) {
+        return;
+      }
+      const gyms = newState.storage.settings.gyms;
+      const converted = EquipmentUnits_follow(gyms, units);
+      if (converted !== gyms) {
+        updateState(
+          dispatch,
+          [lb<IState>().p("storage").p("settings").p("gyms").record(converted)],
+          "Convert equipment to app units"
+        );
+      }
+    },
+    (dispatch, action, oldState, newState) => {
+      if (oldState.storage.settings === newState.storage.settings) {
+        return;
+      }
+      const effects = NotificationPrefs_reconcile(
+        oldState.storage.settings,
+        newState.storage.settings,
+        Progress_getCurrentProgress(newState)
+      );
+      if (effects.length > 0) {
+        NativeEffects_apply(env, effects);
+      }
+    },
+    (dispatch, action, oldState, newState) => {
+      const identity = PushRegistration_identityChanged(oldState, newState);
+      if (identity !== false) {
+        env.push?.setIdentity(identity);
+      }
+    },
+    (dispatch, action, oldState, newState) => {
+      // useThunkReducer re-runs these observers when a thunk resolves, so without skipping thunks and
+      // CheckSetTimerAction, Thunk_checkSetTimer's own dispatch retriggers this observer forever.
+      if (typeof action === "function" || action.type === "CheckSetTimerAction") {
+        return;
+      }
+      const progress = Progress_getCurrentProgress(newState);
+      if (progress != null && Progress_isSetTimerCheckDue(progress, Date.now())) {
+        dispatch(Thunk_checkSetTimer());
+      }
+    },
+    (dispatch, action, oldState, newState) => {
       if (oldState.storage.programs !== newState.storage.programs) {
         const newProgramIds = newState.storage.programs.map((p) => p.id);
         if (Array.from(new Set(newProgramIds)).length !== newProgramIds.length) {
@@ -383,12 +483,25 @@ export function defaultOnActions(env: IEnv): IReducerOnAction[] {
       }
     },
     (dispatch, action, oldState, newState) => {
-      const progress = Progress_getProgress(newState);
+      // The ongoing workout, not whichever record is on screen — `ApplyProgramChangesToProgress` only ever
+      // touches that one, and a past workout open for editing has its own program and day. Reading the viewed
+      // record here would diff the wrong day and hand those keys to the live workout.
+      const progress = Progress_getCurrentProgress(newState);
       if (progress != null) {
         const oldProgram = Program_getProgram(oldState, progress.programId);
         const newProgram = Program_getProgram(newState, progress.programId);
         if (oldProgram != null && newProgram != null && !ObjectUtils_isEqual(oldProgram, newProgram)) {
-          dispatch({ type: "ApplyProgramChangesToProgress" });
+          // Exercises can only be added, removed or reordered by the planner moving, and evaluating the old
+          // program to find out what the day held isn't free — so only pay for it when the planner differs.
+          // Evaluated with the *new* settings, so the keys are comparable to the ones the handler derives.
+          const isPlannerSame =
+            oldProgram.planner != null && newProgram.planner != null
+              ? ObjectUtils_isEqual(oldProgram.planner, newProgram.planner)
+              : oldProgram.planner === newProgram.planner;
+          const oldEvaluated = isPlannerSame ? undefined : Program_evaluate(oldProgram, newState.storage.settings);
+          const oldDayKeys = oldEvaluated ? Program_getDayExerciseKeys(oldEvaluated, progress.day) : undefined;
+          const oldSetCounts = oldEvaluated ? Progress_daySetCounts(oldEvaluated, progress.day) : undefined;
+          dispatch({ type: "ApplyProgramChangesToProgress", oldDayKeys, oldSetCounts });
         }
       }
     },
@@ -410,34 +523,6 @@ export function defaultOnActions(env: IEnv): IReducerOnAction[] {
             "Update current bodyweight"
           );
           dispatch({ type: "ApplyProgramChangesToProgress" });
-        }
-      }
-    },
-    (dispatch, action, oldState, newState) => {
-      if ("type" in action && action.type === "UpdateState" && (action.desc === "undo" || action.desc === "redo")) {
-        const screenData = env.getCurrentScreenData?.();
-        if (!screenData || screenData.name !== "editProgramExercise") {
-          return;
-        }
-        const oldExerciseKey = screenData.params?.key;
-        const oldProgramId = screenData.params?.programId;
-        const oldExerciseStateKey = oldProgramId && oldExerciseKey ? `${oldProgramId}_${oldExerciseKey}` : undefined;
-        const oldPlannerState = oldExerciseStateKey
-          ? oldState.editProgramExerciseStates[oldExerciseStateKey]
-          : undefined;
-        const newPlannerState = oldExerciseStateKey
-          ? newState.editProgramExerciseStates[oldExerciseStateKey]
-          : undefined;
-        if (oldPlannerState != null && newPlannerState != null && oldExerciseKey != null) {
-          const changedKeys = EditProgramUiHelpers_getChangedKeys(
-            oldPlannerState.current.program.planner!,
-            newPlannerState.current.program.planner!,
-            newState.storage.settings
-          );
-          const newKey = changedKeys[oldExerciseKey];
-          if (newKey && env.navigationRef?.isReady()) {
-            env.navigationRef.setParams({ ...screenData.params, key: newKey } as Record<string, unknown>);
-          }
         }
       }
     },
@@ -502,11 +587,36 @@ export function defaultOnActions(env: IEnv): IReducerOnAction[] {
         }, 200);
       }
     },
+    (dispatch, action, oldState, newState) => {
+      if (oldState.storage.workoutOutcomes === newState.storage.workoutOutcomes || typeof action === "function") {
+        return;
+      }
+      const isOwnFinish = action.type === "FinishProgramDayAction";
+      const isMerge =
+        action.type === "UpdateState" &&
+        (action.desc === "Merge watch storage" || action.desc === "Merge synced storage");
+      if (!isOwnFinish && !isMerge) {
+        return;
+      }
+      const payloads = WorkoutOutcome_healthSaves(
+        oldState.storage.workoutOutcomes,
+        newState.storage.workoutOutcomes,
+        newState.storage.history,
+        Date.now()
+      );
+      for (const payload of payloads) {
+        dispatch(Thunk_saveWorkoutToHealth({ ...payload, source: isOwnFinish ? "finish" : "merge" }));
+      }
+    },
   ];
 }
 
 export const reducerWrapper =
-  (storeToLocalStorage: boolean): Reducer<IState, IAction> =>
+  (
+    storeToLocalStorage: boolean,
+    persistence: Persistence,
+    applyEffects: (effects: INativeEffect[]) => void
+  ): Reducer<IState, IAction> =>
   (state, action) => {
     Diagnostics_setLastState(state);
     Diagnostics_recordAction({ ...action, time: DateUtils_formatHHMMSS(Date.now(), true) });
@@ -514,7 +624,11 @@ export const reducerWrapper =
     const perfActionType = "type" in action ? action.type : "thunk";
     const perfActionDesc = "type" in action && action.type === "UpdateState" ? action.desc : undefined;
     const perfSyncStart = perfOn ? Date.now() : 0;
-    let newState = reducer(state, action);
+    const effects: INativeEffect[] = [];
+    let newState = reducer(state, action, effects);
+    applyEffects(
+      AdminDebug_isDebugAccountId(newState.storage.tempUserId) ? NativeEffects_withoutWatchWorkout(effects) : effects
+    );
     const isMergingStorage = isExternalStorageMerge(action);
     const isStorageChanged = !isMergingStorage && Storage_isChanged(state.storage, newState.storage);
     if (isStorageChanged) {
@@ -538,37 +652,30 @@ export const reducerWrapper =
       newState = { ...newState, storage: { ...newState.storage, _versions: versions } };
     }
 
-    if (SendMessage_isIos()) {
-      newStorageApproach(state, newState, isStorageChanged);
-    } else {
-      if (typeof window !== "undefined" && window.setTimeout && window.clearTimeout) {
-        window.tempUserId = newState.storage.tempUserId;
-        if (timerId != null) {
-          window.clearTimeout(timerId);
-        }
-
-        (window as any).state = newState;
-        if (storeToLocalStorage && newState.errors.corruptedstorage == null) {
-          timerId = window.setTimeout(async () => {
-            clearTimeout(timerId);
-
-            const newState2: IState = (window as any).state;
-            timerId = undefined;
-            const userId = newState2.user?.id || newState2.storage.tempUserId;
-            const localStorage: ILocalStorage = {
-              storage: newState2.storage,
-              lastSyncedStorage: newState2.lastSyncedStorage,
-            };
-            await IndexedDBUtils_set("current_account", userId);
-            await IndexedDBUtils_set(`liftosaur_${userId}`, JSON.stringify(localStorage));
-          }, 100);
-        }
+    if (typeof window !== "undefined") {
+      window.tempUserId = newState.storage.tempUserId;
+      (window as any).state = newState;
+      if (storeToLocalStorage && newState.errors.corruptedstorage == null) {
+        persistence.scheduleSave(newState.user?.id || newState.storage.tempUserId, {
+          storage: newState.storage,
+          lastSynced: newState.lastSynced,
+        });
       }
     }
 
     if (perfOn) {
       const perfDurationMs = Date.now() - perfSyncStart;
       PerfScorecard_recordAction(perfActionDesc ?? perfActionType, perfDurationMs);
+      if (
+        perfActionType === "CompleteSetAction" ||
+        perfActionType === "ChangeAMRAPAction" ||
+        perfActionType === "UpdateProgress"
+      ) {
+        PerfProbe_onAction(perfActionDesc ?? perfActionType, perfDurationMs);
+      }
+      if (perfActionType === "CompleteSetAction") {
+        HermesProfile_captureOnce("complete-set");
+      }
       if (PerfEnabled_tier2()) {
         PerfTracker_recordEvent({
           type: "action",
@@ -583,31 +690,8 @@ export const reducerWrapper =
     return newState;
   };
 
-function newStorageApproach(oldState: IState, newState: IState, isStorageChanged: boolean): IState {
-  if (typeof window !== "undefined") {
-    window.tempUserId = newState.storage.tempUserId;
-    (window as any).state = newState;
-    const isLastSyncChanged = Storage_isChanged(oldState.lastSyncedStorage, newState.lastSyncedStorage);
-    const isLocalStorageChanged = isStorageChanged || isLastSyncChanged;
-    if (isLocalStorageChanged && newState.errors.corruptedstorage == null) {
-      const userId = newState.user?.id || newState.storage.tempUserId;
-      const localStorage: ILocalStorage = {
-        storage: newState.storage,
-        lastSyncedStorage: newState.lastSyncedStorage,
-      };
-      const json = JSON.stringify(localStorage);
-      Promise.all([
-        IndexedDBUtils_set("current_account", userId),
-        IndexedDBUtils_set(`liftosaur_${userId}`, json),
-      ]).then(() => {
-        lg("saved-to-storage", undefined, undefined, userId);
-      });
-    }
-  }
-  return newState;
-}
-
 export function buildCardsReducer(
+  effects: INativeEffect[],
   settings: ISettings,
   stats: IStats,
   subscription?: ISubscription
@@ -615,12 +699,31 @@ export function buildCardsReducer(
   return (progress, action): IHistoryRecord => {
     switch (action.type) {
       case "CompleteSetAction": {
-        const newProgress = Progress_completeSetAction(settings, stats, progress, action, subscription);
+        const newProgress = Progress_completeSetAction(effects, settings, stats, progress, action, subscription);
         return newProgress;
       }
       case "ChangeAMRAPAction": {
-        const newProgress = Progress_changeAmrapAction(settings, stats, progress, action, subscription);
+        const newProgress = Progress_changeAmrapAction(effects, settings, stats, progress, action, subscription);
         return newProgress;
+      }
+      case "CheckSetTimerAction": {
+        return Progress_checkSetTimer(
+          effects,
+          settings,
+          stats,
+          progress,
+          subscription,
+          action.programExercise,
+          action.otherStates,
+          action.now,
+          action.isPlayground
+        );
+      }
+      case "CloseSetTimerAction": {
+        return Progress_closeTimedSet(effects, progress, settings, subscription, action.isPlayground);
+      }
+      case "StartSetTimerWorkAction": {
+        return Progress_startSetTimerWork(progress, action.startedAt ?? Date.now());
       }
       case "UpdateProgress": {
         return action.lensRecordings.reduce((memo, recording) => recording.fn(memo), progress);
@@ -629,15 +732,29 @@ export function buildCardsReducer(
   };
 }
 
-export const reducer: Reducer<IState, IAction> = (state, action): IState => {
-  if (action.type === "CompleteSetAction" || action.type === "ChangeAMRAPAction" || action.type === "UpdateProgress") {
+export type IEffectfulReducer = (state: IState, action: IAction, effects: INativeEffect[]) => IState;
+
+export const reducer: IEffectfulReducer = (state, action, effects): IState => {
+  if (
+    action.type === "CompleteSetAction" ||
+    action.type === "ChangeAMRAPAction" ||
+    action.type === "CheckSetTimerAction" ||
+    action.type === "CloseSetTimerAction" ||
+    action.type === "StartSetTimerWorkAction" ||
+    action.type === "UpdateProgress"
+  ) {
     const progress = Progress_getProgress(state);
     if (progress == null) {
       return state;
     }
     return Progress_setProgress(
       state,
-      buildCardsReducer(state.storage.settings, state.storage.stats, state.storage.subscription)(progress, action)
+      buildCardsReducer(
+        effects,
+        state.storage.settings,
+        state.storage.stats,
+        state.storage.subscription
+      )(progress, action)
     );
   } else if (action.type === "StartProgramDayAction") {
     const progress = Progress_getProgress(state);
@@ -661,14 +778,17 @@ export const reducer: Reducer<IState, IAction> = (state, action): IState => {
   } else if (action.type === "EditHistoryRecord") {
     return {
       ...state,
-      progress: { ...state.progress, [action.historyRecord.id]: { ...action.historyRecord, ui: {} } },
+      progress: {
+        ...state.progress,
+        [action.historyRecord.id]: { ...History_openAtExercise(action.historyRecord, action.exerciseType), ui: {} },
+      },
     };
   } else if (action.type === "FinishProgramDayAction") {
     const progress = Progress_getProgressById(state, action.id);
-    if (progress == null) {
+    if (progress == null || progress.startTime !== action.startTime) {
       return state;
     }
-    const newStorage = Progress_finishWorkout(state.storage, progress);
+    const newStorage = Progress_finishWorkout(effects, state.storage, progress, action.healthSync);
     return {
       ...state,
       storage: newStorage,
@@ -697,15 +817,19 @@ export const reducer: Reducer<IState, IAction> = (state, action): IState => {
     const progress = Progress_getProgressById(state, action.id);
     if (progress != null) {
       if (Progress_isCurrent(progress)) {
-        NativeWorkoutBridge_discardWorkout();
-        NativeWatchBridge_sendDiscardWorkoutToWatch();
-        NativeWorkoutMirroring_resetWatchWorkoutState();
+        effects.push({ type: "discardWorkout" });
         return {
           ...state,
           storage: {
             ...state.storage,
             history: state.storage.history.filter((h) => h.id !== progress.id),
             progress: [],
+            workoutOutcomes: WorkoutOutcome_add(state.storage.workoutOutcomes, {
+              id: progress.startTime,
+              outcome: "discard",
+              healthSync: false,
+              endTime: Date.now(),
+            }),
           },
         };
       }
@@ -726,36 +850,35 @@ export const reducer: Reducer<IState, IAction> = (state, action): IState => {
       ...state,
       user: { email: action.email, id: action.userId },
       storage: { ...state.storage, email: action.email },
+      social: SocialState_forAccount(state.social, action.userId),
     };
   } else if (action.type === "Logout") {
-    return { ...state, user: undefined, storage: { ...state.storage, email: undefined } };
+    return {
+      ...state,
+      user: undefined,
+      storage: { ...state.storage, email: undefined },
+      social: SocialState_forAccount(state.social, undefined),
+    };
   } else if (action.type === "StopTimer") {
     const progress = Progress_getProgress(state);
     if (progress != null) {
-      return Progress_setProgress(state, Progress_stopTimer(progress));
+      return Progress_setProgress(state, Progress_stopTimer(effects, progress));
     } else {
       return state;
     }
-  } else if (action.type === "StartTimer") {
-    const progress = Progress_getProgress(state);
-    if (progress) {
-      return Progress_setProgress(
-        state,
-        Progress_startTimer(
-          progress,
-          action.timestamp,
-          action.mode,
-          action.entryIndex,
-          action.setIndex,
-          state.storage.settings,
-          state.storage.subscription,
-          action.timer,
-          true
-        )
-      );
-    } else {
+  } else if (action.type === "ResumeWorkoutAction") {
+    const progress = Progress_getCurrentProgress(state);
+    if (progress == null) {
       return state;
     }
+    const intervals = History_resumeWorkout(
+      effects,
+      progress,
+      action.isPlayground,
+      NotificationPrefs_reminder(state.storage.settings),
+      action.hasSubscription
+    );
+    return Progress_setProgress(state, { ...progress, intervals });
   } else if (action.type === "UpdateSettings") {
     if (isLoggingEnabled) {
       console.log(`%c-------${action.desc ? ` ${action.desc}` : ""}`, "font-weight:bold");
@@ -787,20 +910,20 @@ export const reducer: Reducer<IState, IAction> = (state, action): IState => {
     const progress = Progress_getCurrentProgress(state);
     if (progress != null) {
       const program = Program_evaluate(Program_getProgram(state, progress.programId)!, state.storage.settings);
-      let newProgress = Progress_applyProgramDay(
-        progress,
-        program,
-        progress.day,
-        state.storage.settings,
-        action.programExerciseIds
-      );
+      let newProgress = Progress_applyProgramDay(progress, program, progress.day, state.storage.settings, {
+        programExerciseIds: action.programExerciseIds,
+        oldDayKeys: action.oldDayKeys,
+        oldSetCounts: action.oldSetCounts,
+        stats: state.storage.stats,
+      });
       newProgress = Progress_runInitialUpdateScripts(
         newProgress,
         action.programExerciseIds,
         progress.day,
         program,
         state.storage.settings,
-        state.storage.stats
+        state.storage.stats,
+        progress
       );
 
       return {

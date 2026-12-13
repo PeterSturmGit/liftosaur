@@ -224,8 +224,8 @@ struct ContentView: View {
                                     startTime: workoutManager.workoutStartTime,
                                     heartRate: workoutManager.heartRate,
                                     isCompletingSet: workoutManager.isCompletingSet,
-                                    onComplete: { entryIndex, setIndex, reps, weight in
-                                        await workoutManager.completeSet(entryIndex: entryIndex, setIndex: setIndex)
+                                    onComplete: { entryIndex, setIndex, values in
+                                        await workoutManager.completeSet(entryIndex: entryIndex, setIndex: setIndex, values: values)
                                     },
                                     onGetNextEntryAndSetIndex: { entryIndex, setIndex in
                                         await workoutManager.getNextEntryAndSetIndex(entryIndex: entryIndex, setIndex: setIndex)
@@ -241,6 +241,9 @@ struct ContentView: View {
                                     },
                                     onUpdateWeight: { entryIndex, setIndex, weight in
                                         await workoutManager.updateSetWeight(entryIndex: entryIndex, setIndex: setIndex, weight: weight)
+                                    },
+                                    onUpdateCompletedSetTimer: { entryIndex, setIndex, seconds, secondsLeft in
+                                        await workoutManager.updateCompletedSetTimer(entryIndex: entryIndex, setIndex: setIndex, seconds: seconds, secondsLeft: secondsLeft)
                                     },
                                     onGetAmrapModal: {
                                         await workoutManager.getAmrapModal()
@@ -260,6 +263,15 @@ struct ContentView: View {
                                     },
                                     onStopRestTimer: {
                                         await workoutManager.stopRestTimer()
+                                    },
+                                    onRecordSetTimer: { entryIndex, setIndex, keepTiming, seconds in
+                                        await workoutManager.recordSetTimer(entryIndex: entryIndex, setIndex: setIndex, keepTiming: keepTiming, recordedSeconds: seconds)
+                                    },
+                                    onCloseSetTimer: {
+                                        await workoutManager.closeSetTimer()
+                                    },
+                                    onCheckSetTimer: {
+                                        await workoutManager.checkSetTimer()
                                     },
                                     onAddSet: { entryIndex in
                                         await workoutManager.addSet(entryIndex: entryIndex)
@@ -369,6 +381,9 @@ struct ContentView: View {
             if isNil && showWorkoutExercises && finishWorkoutSummary == nil && !isFinishingFromSheet {
                 showWorkoutExercises = false
                 selectedExerciseIndex = nil
+            }
+            if isNil && !isFinishingFromSheet {
+                showAllSetsCompletedSheet = false
             }
         }
     }

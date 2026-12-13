@@ -38,11 +38,39 @@ static NSDictionary *DictFromState(JS::NativeLiftosaurLiveActivity::LiveActivity
   NSMutableDictionary *dict = [NSMutableDictionary dictionary];
   dict[@"workoutStartTimestamp"] = @(state.workoutStartTimestamp());
   dict[@"ignoreDoNotDisturb"] = @(state.ignoreDoNotDisturb());
+  if (auto v = state.completeSetRequestId()) dict[@"completeSetRequestId"] = v;
   if (auto rest = state.rest()) {
     dict[@"rest"] = @{
       @"restTimerSince": @(rest->restTimerSince()),
       @"restTimer": @(rest->restTimer()),
+      @"isAuto": @(rest->isAuto()),
     };
+  }
+  if (auto setTimer = state.setTimer()) {
+    // Mutable rather than an @{} literal: a nil NSString * in a literal raises, and these come from JS.
+    NSMutableDictionary *st = [NSMutableDictionary dictionary];
+    st[@"setTimerSince"] = @(setTimer->setTimerSince());
+    st[@"setTimer"] = @(setTimer->setTimer());
+    st[@"isOverflow"] = @(setTimer->isOverflow());
+    st[@"isCompleted"] = @(setTimer->isCompleted());
+    st[@"entryIndex"] = @(setTimer->entryIndex());
+    st[@"setIndex"] = @(setTimer->setIndex());
+    st[@"restTimer"] = @(setTimer->restTimer());
+    st[@"phaseId"] = setTimer->phaseId();
+    st[@"side"] = setTimer->side();
+    st[@"recordedThisSide"] = @(setTimer->recordedThisSide());
+    dict[@"setTimer"] = st;
+  }
+  if (auto getReady = state.getReady()) {
+    NSMutableDictionary *gr = [NSMutableDictionary dictionary];
+    gr[@"getReadySince"] = @(getReady->getReadySince());
+    gr[@"getReady"] = @(getReady->getReady());
+    gr[@"entryIndex"] = @(getReady->entryIndex());
+    gr[@"setIndex"] = @(getReady->setIndex());
+    gr[@"setTimer"] = @(getReady->setTimer());
+    gr[@"phaseId"] = getReady->phaseId();
+    gr[@"side"] = getReady->side();
+    dict[@"getReady"] = gr;
   }
   if (auto entry = state.entry()) {
     NSMutableDictionary *e = [NSMutableDictionary dictionary];

@@ -1,10 +1,8 @@
 const {
   main: localdomain,
   api: localapidomain,
-  streamingapi: localstreamingapidomain,
   port: localport = 8080,
   apiPort: localapiport = 3000,
-  streamingApiPort: localstreamingapiport = 3001,
 } = require("./localdomain");
 
 const path = require("path");
@@ -18,8 +16,6 @@ const {
 } = require("webpack");
 const CopyPlugin = require("copy-webpack-plugin");
 const MiniCssExtractPlugin = require("mini-css-extract-plugin");
-const HtmlWebpackPlugin = require("html-webpack-plugin");
-const HtmlInlineScriptPlugin = require("html-inline-script-webpack-plugin");
 let commitHash, fullCommitHash;
 try {
   commitHash = require("child_process").execSync("git rev-parse --short HEAD").toString().trim();
@@ -28,8 +24,6 @@ try {
   fullCommitHash = process.env.CODEBUILD_RESOLVED_SOURCE_VERSION || "unknown";
   commitHash = fullCommitHash.substring(0, 7);
 }
-const bundleVersionIos = 1;
-const bundleVersionAndroid = 1;
 const bundleVersionWatchIos = 1;
 const bundleVersionWatchAndroid = 1;
 
@@ -78,6 +72,7 @@ const lftMarkerPlugin = {
 };
 
 const watchConfig = {
+  name: "watch",
   entry: "./src/watch/index.ts",
   target: "node",
   output: {
@@ -143,6 +138,40 @@ const watchConfig = {
   mode: process.env.NODE_ENV === "production" ? "production" : "development",
 };
 
+const pageEntries = {
+  main: ["./src/main.tsx", "./src/index.css"],
+  login: ["./src/login.tsx", "./src/index.css"],
+  resetpassword: ["./src/resetPassword.tsx", "./src/index.css"],
+  verifyemail: ["./src/verifyEmail.tsx", "./src/index.css"],
+  exercise: ["./src/exercise.tsx", "./src/index.css"],
+  repmax: ["./src/repmax.tsx", "./src/index.css"],
+  allexercises: ["./src/allExercises.tsx", "./src/index.css"],
+  alldocs: ["./src/allDocs.tsx", "./src/index.css"],
+  docdetails: ["./src/docDetails.tsx", "./src/programDetails.css", "./src/index.css"],
+  allfeatures: ["./src/allFeatures.tsx", "./src/features.css", "./src/index.css"],
+  featuredetails: ["./src/featureDetails.tsx", "./src/features.css", "./src/programDetails.css", "./src/index.css"],
+  allcompare: ["./src/allCompare.tsx", "./src/index.css"],
+  comparedetails: ["./src/compareDetails.tsx", "./src/compare.css", "./src/programDetails.css", "./src/index.css"],
+  allprograms: ["./src/allPrograms.tsx", "./src/index.css"],
+  record: ["./src/record.tsx", "./src/record.css", "./src/index.css"],
+  user: ["./src/user.tsx", "./src/user.css", "./src/index.css"],
+  programdetails: ["./src/programDetails.tsx", "./src/programDetails.css", "./src/index.css"],
+  programpreview: ["./src/programPreview.tsx", "./src/programDetails.css", "./src/index.css"],
+  planner: ["./src/planner.tsx", "./src/planner.css", "./src/index.css"],
+  program: ["./src/program.tsx", "./src/program.css", "./src/index.css"],
+  programsList: ["./src/programsList.tsx", "./src/program.css", "./src/index.css"],
+  dashboardsList: ["./src/dashboardsList.tsx", "./src/program.css", "./src/index.css"],
+  friends: ["./src/friends.tsx", "./src/page.css", "./src/index.css"],
+  dashboardEditor: ["./src/dashboardEditor.tsx", "./src/program.css", "./src/index.css"],
+  affiliatedashboard: ["./src/affiliatedashboard.tsx", "./src/affiliatedashboard.css", "./src/index.css"],
+  affiliates: ["./src/affiliates.tsx", "./src/page.css", "./src/index.css"],
+  useraffiliates: ["./src/useraffiliates.tsx", "./src/page.css", "./src/index.css"],
+  aiPrompt: ["./src/aiPrompt.tsx", "./src/page.css", "./src/index.css"],
+  userdashboard: ["./src/userdashboard.tsx", "./src/page.css", "./src/index.css"],
+  usersdashboard: ["./src/usersdashboard.tsx", "./src/page.css", "./src/index.css"],
+  paymentsdashboard: ["./src/paymentsdashboard.tsx", "./src/page.css", "./src/index.css"],
+};
+
 const mainConfig = {
   ignoreWarnings: [
     {
@@ -151,33 +180,13 @@ const mainConfig = {
     },
   ],
   entry: {
-    main: ["./src/main.tsx", "./src/index.css"],
-    login: ["./src/login.tsx", "./src/index.css"],
-    exercise: ["./src/exercise.tsx", "./src/index.css"],
-    repmax: ["./src/repmax.tsx", "./src/index.css"],
-    allexercises: ["./src/allExercises.tsx", "./src/index.css"],
-    alldocs: ["./src/allDocs.tsx", "./src/index.css"],
-    docdetails: ["./src/docDetails.tsx", "./src/programDetails.css", "./src/index.css"],
-    allprograms: ["./src/allPrograms.tsx", "./src/index.css"],
+    ...pageEntries,
+    oauthconsent: ["./src/index.css"],
     app: ["./src/index.tsx", "./src/index.css"],
     admin: ["./src/admin.tsx", "./src/admin.css"],
-    record: ["./src/record.tsx", "./src/record.css", "./src/index.css"],
-    user: ["./src/user.tsx", "./src/user.css", "./src/index.css"],
-    programdetails: ["./src/programDetails.tsx", "./src/programDetails.css", "./src/index.css"],
-    programpreview: ["./src/programPreview.tsx", "./src/programDetails.css", "./src/index.css"],
-    planner: ["./src/planner.tsx", "./src/planner.css", "./src/index.css"],
-    program: ["./src/program.tsx", "./src/program.css", "./src/index.css"],
-    programsList: ["./src/programsList.tsx", "./src/program.css", "./src/index.css"],
     editor: ["./src/editor.ts", "./src/editor.css"],
-    affiliatedashboard: ["./src/affiliatedashboard.tsx", "./src/affiliatedashboard.css", "./src/index.css"],
-    affiliates: ["./src/affiliates.tsx", "./src/page.css", "./src/index.css"],
-    useraffiliates: ["./src/useraffiliates.tsx", "./src/page.css", "./src/index.css"],
-    ai: ["./src/ai.tsx", "./src/page.css", "./src/index.css"],
-    aiPrompt: ["./src/aiPrompt.tsx", "./src/page.css", "./src/index.css"],
-    userdashboard: ["./src/userdashboard.tsx", "./src/page.css", "./src/index.css"],
-    usersdashboard: ["./src/usersdashboard.tsx", "./src/page.css", "./src/index.css"],
-    paymentsdashboard: ["./src/paymentsdashboard.tsx", "./src/page.css", "./src/index.css"],
     "webpushr-sw": "./src/webpushr-sw.ts",
+    consent: "./src/consent/consentEntry.ts",
   },
   output: {
     filename: "[name].js",
@@ -226,6 +235,13 @@ const mainConfig = {
           name: "vendors",
           chunks: (chunk) => chunk.name === "app",
         },
+        common: {
+          name: "common",
+          type: /^javascript\//,
+          chunks: (chunk) => chunk.name in pageEntries,
+          minChunks: 2,
+          enforce: true,
+        },
       },
     },
   },
@@ -247,8 +263,6 @@ const mainConfig = {
     new DefinePlugin({
       "process.env.JEST_WORKER_ID": "undefined",
       __DEV__: JSON.stringify(process.env.NODE_ENV !== "production"),
-      __BUNDLE_VERSION_IOS__: bundleVersionIos,
-      __BUNDLE_VERSION_ANDROID__: bundleVersionAndroid,
       __COMMIT_HASH__: JSON.stringify(commitHash),
       __FULL_COMMIT_HASH__: JSON.stringify(fullCommitHash),
       __API_HOST__: JSON.stringify(
@@ -257,13 +271,6 @@ const mainConfig = {
             ? "https://api3-dev.liftosaur.com"
             : "https://api3.liftosaur.com"
           : `https://${localapidomain}.liftosaur.com:${localapiport}`
-      ),
-      __STREAMING_API_HOST__: JSON.stringify(
-        process.env.NODE_ENV === "production"
-          ? process.env.STAGE
-            ? "https://streaming-api-dev.liftosaur.com"
-            : "https://streaming-api.liftosaur.com"
-          : `https://${localstreamingapidomain}.liftosaur.com:${localstreamingapiport}`
       ),
       __ENV__: JSON.stringify(process.env.NODE_ENV === "production" ? "production" : "development"),
       __HOST__: JSON.stringify(
@@ -293,6 +300,11 @@ const mainConfig = {
       {
         from: process.env.STAGE ? "robots_stage.txt" : "robots_prod.txt",
         to: "./robots.txt",
+        toType: "file",
+      },
+      {
+        from: "llms.txt",
+        to: "./llms.txt",
         toType: "file",
       },
       {
@@ -328,8 +340,16 @@ const mainConfig = {
         to: `healthconnectprivacypolicy.html`,
       },
       {
+        from: `src/social-publisher-privacy.html`,
+        to: `social-publisher-privacy.html`,
+      },
+      {
         from: `src/terms.html`,
         to: `terms.html`,
+      },
+      {
+        from: `src/support.html`,
+        to: `support.html`,
       },
       {
         from: `src/licenses.html`,
@@ -342,6 +362,14 @@ const mainConfig = {
       {
         from: `src/notification.m4r`,
         to: `notification.m4r`,
+      },
+      {
+        from: `src/set-timer-end.m4r`,
+        to: `set-timer-end.m4r`,
+      },
+      {
+        from: `src/get-ready-end.m4r`,
+        to: `get-ready-end.m4r`,
       },
       {
         from: "icons",
@@ -371,9 +399,22 @@ const mainConfig = {
         from: "apple-app-site-association",
         to: ".well-known",
       },
+      {
+        from: "openai-apps-challenge",
+        to: ".well-known/openai-apps-challenge",
+        toType: "file",
+      },
     ]),
   ],
   mode: process.env.NODE_ENV === "production" ? "production" : "development",
+  watchOptions: {
+    ignored: [
+      path.join(__dirname, "worktrees", "**"),
+      path.join(__dirname, ".claude", "worktrees", "**"),
+      path.join(__dirname, "perfdata", "**"),
+      "**/node_modules/**",
+    ],
+  },
   devServer: {
     devMiddleware: {
       index: false, // specify to enable root proxying
@@ -423,7 +464,17 @@ const mainConfig = {
         target: localapi,
         secure: false,
       },
+      // OTA clients build their manifest URL from the web host, not the API host, so the manifest
+      // endpoint has to be reachable on this port for local update testing to work at all.
+      "/api/updates/manifest": {
+        target: localapi,
+        secure: false,
+      },
       "/p/*": {
+        target: localapi,
+        secure: false,
+      },
+      "/ai/*": {
         target: localapi,
         secure: false,
       },
@@ -432,6 +483,22 @@ const mainConfig = {
         secure: false,
       },
       "/doc/*": {
+        target: localapi,
+        secure: false,
+      },
+      "/features": {
+        target: localapi,
+        secure: false,
+      },
+      "/features/*": {
+        target: localapi,
+        secure: false,
+      },
+      "/compare": {
+        target: localapi,
+        secure: false,
+      },
+      "/compare/*": {
         target: localapi,
         secure: false,
       },
@@ -528,6 +595,14 @@ const mainConfig = {
         target: localapi,
         secure: false,
       },
+      "/verifyemail": {
+        target: localapi,
+        secure: false,
+      },
+      "/resetpassword": {
+        target: localapi,
+        secure: false,
+      },
       "/exercises": {
         target: localapi,
         secure: false,
@@ -584,10 +659,6 @@ const mainConfig = {
         target: localapi,
         secure: false,
       },
-      "/ai": {
-        target: localapi,
-        secure: false,
-      },
       "/programimage/*": {
         target: localapi + "/api",
         secure: false,
@@ -619,148 +690,4 @@ const mainConfig = {
   },
 };
 
-const editorWebviewConfig = {
-  name: "editorWebview",
-  entry: "./src/pages/planner/webviewEditor/editorWebviewEntry.ts",
-  target: ["web", "es2017"],
-  output: {
-    filename: "editor-webview-bundle.js",
-    path: path.resolve(__dirname, "assets/editorWebview"),
-    clean: true,
-  },
-  devtool: false,
-  module: {
-    rules: [
-      {
-        test: /\.css$/,
-        use: [
-          { loader: "style-loader", options: { injectType: "styleTag" } },
-          { loader: "css-loader", options: { importLoaders: 0 } },
-        ],
-      },
-      {
-        test: /\.woff2?$/,
-        type: "asset/inline",
-      },
-      {
-        test: /\.tsx?$/,
-        exclude: /node_modules/,
-        use: {
-          loader: "esbuild-loader",
-          options: {
-            target: "es2017",
-            tsconfigRaw: {
-              compilerOptions: {
-                target: "es2017",
-                module: "esnext",
-                moduleResolution: "node",
-                jsx: "preserve",
-                importsNotUsedAsValues: "remove",
-              },
-            },
-          },
-        },
-      },
-      {
-        test: /\.m?js$/,
-        include: /node_modules/,
-        type: "javascript/auto",
-        resolve: {
-          fullySpecified: false,
-        },
-      },
-    ],
-  },
-  resolve: {
-    extensions: [".webview.ts", ".webview.tsx", ".ts", ".tsx", ".js"],
-    mainFields: ["module", "browser", "main"],
-    alias: {
-      react: false,
-      "react-dom": false,
-      "react-native": false,
-      "react-native-web": false,
-      "@react-navigation/native": false,
-      "@react-navigation/native-stack": false,
-      uniwind: false,
-      "react-native-reanimated": false,
-      "react-native-gesture-handler": false,
-      "react-native-mmkv": false,
-      "react-native-webview": false,
-    },
-  },
-  optimization: {
-    minimize: process.env.NODE_ENV === "production",
-    usedExports: true,
-    sideEffects: true,
-    providedExports: true,
-    innerGraph: true,
-    concatenateModules: true,
-    splitChunks: false,
-  },
-  performance: {
-    hints: false,
-  },
-  plugins: [
-    new DefinePlugin({
-      __COMMIT_HASH__: JSON.stringify(commitHash),
-      __FULL_COMMIT_HASH__: JSON.stringify(fullCommitHash),
-      __ENV__: JSON.stringify(process.env.NODE_ENV === "production" ? "production" : "development"),
-      __HOST__: JSON.stringify(
-        process.env.NODE_ENV === "production"
-          ? process.env.STAGE
-            ? "https://stage.liftosaur.com"
-            : "https://www.liftosaur.com"
-          : local
-      ),
-      __API_HOST__: JSON.stringify(
-        process.env.NODE_ENV === "production"
-          ? process.env.STAGE
-            ? "https://api3-dev.liftosaur.com"
-            : "https://api3.liftosaur.com"
-          : `https://${localapidomain}.liftosaur.com:${localapiport}`
-      ),
-      __STREAMING_API_HOST__: JSON.stringify(
-        process.env.NODE_ENV === "production"
-          ? process.env.STAGE
-            ? "https://streaming-api-dev.liftosaur.com"
-            : "https://streaming-api.liftosaur.com"
-          : `https://${localstreamingapidomain}.liftosaur.com:${localstreamingapiport}`
-      ),
-      __BUNDLE_VERSION_IOS__: bundleVersionIos,
-      __BUNDLE_VERSION_ANDROID__: bundleVersionAndroid,
-    }),
-    new HtmlWebpackPlugin({
-      template: "./src/pages/planner/webviewEditor/editorWebview.html",
-      filename: "editor.html",
-      inject: "body",
-      minify:
-        process.env.NODE_ENV === "production"
-          ? { collapseWhitespace: true, removeComments: true, minifyJS: false, minifyCSS: false }
-          : false,
-    }),
-    new HtmlInlineScriptPlugin(),
-    {
-      apply(compiler) {
-        compiler.hooks.afterEmit.tap("EmitEditorHtmlTsModule", (compilation) => {
-          const htmlPath = path.resolve(__dirname, "assets/editorWebview/editor.html");
-          const outPath = path.resolve(__dirname, "src/pages/planner/webviewEditor/editorHtml.generated.ts");
-          let html;
-          try {
-            html = fs.readFileSync(htmlPath, "utf8");
-          } catch (e) {
-            compilation.errors.push(new Error("EmitEditorHtmlTsModule: cannot read " + htmlPath + ": " + e.message));
-            return;
-          }
-          const escaped = JSON.stringify(html);
-          const out = "// AUTO-GENERATED BY webpack (editorWebviewConfig). Do not edit by hand.\n" +
-            "export const EDITOR_HTML: string = " + escaped + ";\n";
-          fs.mkdirSync(path.dirname(outPath), { recursive: true });
-          fs.writeFileSync(outPath, out);
-        });
-      },
-    },
-  ],
-  mode: process.env.NODE_ENV === "production" ? "production" : "development",
-};
-
-module.exports = [mainConfig, watchConfig, editorWebviewConfig];
+module.exports = [mainConfig, watchConfig];

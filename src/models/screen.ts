@@ -1,7 +1,7 @@
 import { IState } from "./state";
 import { dequal } from "dequal";
 import { Progress_isCurrent } from "./progress";
-import { IDayData, IStatsKey } from "../types";
+import { IStatsKey } from "../types";
 import { Program_getProgram, Program_cleanPlannerProgram } from "./program";
 import { ObjectUtils_isEqual } from "../utils/object";
 
@@ -13,11 +13,15 @@ export type IScreenData =
   | { name: "settings"; params?: Record<string, never> }
   | { name: "account"; params?: Record<string, never> }
   | { name: "timers"; params?: Record<string, never> }
+  | { name: "rm1Formula"; params?: Record<string, never> }
+  | { name: "notifications"; params?: Record<string, never> }
   | { name: "plates"; params?: Record<string, never> }
+  | { name: "equipmentDetail"; params: { gymId: string; equipmentId: string } }
   | { name: "gyms"; params?: Record<string, never> }
   | { name: "programs"; params?: Record<string, never> }
   | { name: "progress"; params?: { id?: number } }
   | { name: "graphsList"; params?: Record<string, never> }
+  | { name: "dashboardEdit"; params?: { mode?: "ui" | "text"; caret?: number } }
   | { name: "finishDay"; params?: { id?: number } }
   | { name: "muscles"; params?: Record<string, never> }
   | { name: "muscleGroups"; params?: Record<string, never> }
@@ -26,22 +30,30 @@ export type IScreenData =
   | { name: "appleHealth"; params?: Record<string, never> }
   | { name: "googleHealth"; params?: Record<string, never> }
   | { name: "editProgram"; params: { programId: string } }
-  | {
-      name: "editProgramExercise";
-      params: { programId: string; key: string; dayData: Required<IDayData>; fromWorkout?: boolean };
-    }
   | { name: "measurements"; params?: { key: IStatsKey } }
+  | { name: "sleepNutrition"; params?: Record<string, never> }
   | { name: "subscription"; params?: Record<string, never> }
   | { name: "exerciseStats"; params?: Record<string, never> }
   | { name: "exercises"; params?: Record<string, never> }
   | { name: "onerms"; params?: Record<string, never> }
   | { name: "setupequipment"; params?: Record<string, never> }
   | { name: "setupplates"; params?: Record<string, never> }
+  | { name: "hearaboutus"; params?: Record<string, never> }
   | { name: "programselect"; params?: Record<string, never> }
   | { name: "programPreview"; params?: Record<string, never> }
   | { name: "apiKeys"; params?: Record<string, never> }
   | { name: "recentImports"; params?: Record<string, never> }
-  | { name: "importPreview"; params?: Record<string, never> };
+  | { name: "importPreview"; params?: Record<string, never> }
+  | { name: "friends"; params?: Record<string, never> }
+  | { name: "friendInvite"; params?: Record<string, never> }
+  | { name: "followInvite"; params: { token: string } }
+  | { name: "friendRequest"; params: { requestId: string } }
+  | { name: "friendFollower"; params: { userId: string } }
+  | { name: "friendProfile"; params: { userId: string } }
+  | { name: "friendPrograms"; params: { userId: string } }
+  | { name: "friendProgram"; params: { userId: string; programId: string } }
+  | { name: "programEdits"; params: { programId: string } }
+  | { name: "feedFilter"; params?: Record<string, never> };
 
 export type IScreen = IScreenData["name"];
 export type IScreenParams<T extends IScreen> = Extract<IScreenData, { name: T }>["params"];
@@ -72,38 +84,6 @@ export function Screen_shouldConfirmNavigation(state: IState, currentScreen: ISc
     }
   }
 
-  if (currentScreen.name === "editProgramExercise") {
-    const exerciseKey = currentScreen.params?.key;
-    const exerciseProgramId = currentScreen.params?.programId;
-    const exerciseStateKey = exerciseProgramId && exerciseKey ? `${exerciseProgramId}_${exerciseKey}` : undefined;
-    const editProgramExerciseState = exerciseStateKey ? state.editProgramExerciseStates[exerciseStateKey] : undefined;
-    if (editProgramExerciseState) {
-      const programId = currentScreen.params?.programId;
-      const editProgramState = programId ? state.editProgramStates[programId] : undefined;
-      if (
-        editProgramState &&
-        editProgramState.current.program.planner &&
-        editProgramExerciseState.current.program.planner
-      ) {
-        if (
-          !ObjectUtils_isEqual(
-            editProgramExerciseState.current.program.planner,
-            editProgramState.current.program.planner
-          )
-        ) {
-          return "Are you sure? Your program exercise changes won't be saved.";
-        }
-      } else {
-        const currentProgram = Program_getProgram(state, editProgramExerciseState.current.program.id);
-        if (currentProgram != null && currentProgram.planner && editProgramExerciseState.current.program.planner) {
-          if (!ObjectUtils_isEqual(currentProgram.planner, editProgramExerciseState.current.program.planner)) {
-            return "Are you sure? Your program exercise changes won't be saved.";
-          }
-        }
-      }
-    }
-  }
-
   return undefined;
 }
 
@@ -125,7 +105,16 @@ export function Screen_tab(screen: IScreen): ITab {
     case "timers": {
       return "me";
     }
+    case "rm1Formula": {
+      return "me";
+    }
+    case "notifications": {
+      return "me";
+    }
     case "plates": {
+      return "me";
+    }
+    case "equipmentDetail": {
       return "me";
     }
     case "appleHealth": {
@@ -149,6 +138,9 @@ export function Screen_tab(screen: IScreen): ITab {
     case "graphsList": {
       return "graphs";
     }
+    case "dashboardEdit": {
+      return "graphs";
+    }
     case "finishDay": {
       return "workout";
     }
@@ -164,10 +156,10 @@ export function Screen_tab(screen: IScreen): ITab {
     case "editProgram": {
       return "program";
     }
-    case "editProgramExercise": {
-      return "program";
-    }
     case "measurements": {
+      return "me";
+    }
+    case "sleepNutrition": {
       return "me";
     }
     case "subscription": {
@@ -191,6 +183,9 @@ export function Screen_tab(screen: IScreen): ITab {
     case "setupplates": {
       return "program";
     }
+    case "hearaboutus": {
+      return "program";
+    }
     case "programselect": {
       return "program";
     }
@@ -205,6 +200,22 @@ export function Screen_tab(screen: IScreen): ITab {
     }
     case "importPreview": {
       return "me";
+    }
+    case "friends":
+    case "friendInvite":
+    case "followInvite":
+    case "friendRequest":
+    case "friendFollower":
+    case "friendProfile":
+    case "friendPrograms":
+    case "friendProgram": {
+      return "me";
+    }
+    case "programEdits": {
+      return "program";
+    }
+    case "feedFilter": {
+      return "home";
     }
   }
 }

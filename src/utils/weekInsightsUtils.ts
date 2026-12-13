@@ -1,16 +1,32 @@
 import {
   IExercise,
   Exercise_get,
+  Exercise_getVolumeMultiplier,
   Exercise_targetMusclesGroups,
   Exercise_synergistMusclesGroupMultipliers,
   Exercise_synergistMusclesGroups,
 } from "../models/exercise";
 import { Reps_setVolume } from "../models/set";
-import { Weight_build, Weight_add } from "../models/weight";
+import { Weight_build, Weight_add, Weight_multiply } from "../models/weight";
 import { ISetResults, ISetSplit } from "../pages/planner/models/types";
 import { IHistoryRecord, IScreenMuscle, ISettings } from "../types";
+import { IMusclePoints, UngroupedMuscles_add, UngroupedMuscles_pointsPerSet } from "../models/ungroupedMuscles";
 
 type IResultsSetSplit = Omit<ISetResults, "total" | "strength" | "hypertrophy" | "muscleGroup" | "volume">;
+
+export function WeekInsightsUtils_ungroupedMuscleSets(
+  historyRecords: IHistoryRecord[],
+  settings: ISettings
+): IMusclePoints {
+  let points: IMusclePoints = {};
+  for (const record of historyRecords) {
+    for (const entry of record.entries) {
+      const completedSets = entry.sets.filter((set) => (set.completedReps || 0) > 0).length;
+      points = UngroupedMuscles_add(points, UngroupedMuscles_pointsPerSet(entry.exercise, settings), completedSets);
+    }
+  }
+  return points;
+}
 
 export function WeekInsightsUtils_calculateSetResults(
   historyRecords: IHistoryRecord[],
@@ -37,10 +53,14 @@ export function WeekInsightsUtils_calculateSetResults(
       if (exercise == null) {
         continue;
       }
+      const volumeMultiplier = Exercise_getVolumeMultiplier(entry.exercise, settings);
       for (const set of entry.sets) {
         const completedReps = set.completedReps || 0;
         if (completedReps > 0) {
-          results.volume = Weight_add(results.volume, Reps_setVolume(set, settings.units));
+          results.volume = Weight_add(
+            results.volume,
+            Weight_multiply(Reps_setVolume(set, settings.units), volumeMultiplier)
+          );
           results.total += 1;
           if (completedReps < 8) {
             results.strength += 1;

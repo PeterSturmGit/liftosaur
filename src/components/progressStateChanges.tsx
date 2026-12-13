@@ -1,20 +1,18 @@
 import { JSX, memo } from "react";
 import { View } from "react-native";
 import { Text } from "./primitives/text";
-import {
-  IEvaluatedProgram,
-  Program_getDiffState,
-  Program_getDiffVars,
-  Program_runExerciseFinishDayScript,
-} from "../models/program";
+import { IEvaluatedProgram, Program_computeProgressStateChanges } from "../models/program";
 import { ObjectUtils_isNotEmpty, ObjectUtils_keys } from "../utils/object";
-import { Weight_print } from "../models/weight";
 import { StringUtils_dashcase } from "../utils/string";
 import { Reps_isFinished } from "../models/set";
-import { IHistoryEntry, ISettings, IProgramState, IDayData, IPercentage, IWeight, IStats } from "../types";
+import { IHistoryEntry, ISettings, IProgramState, IDayData, IStats } from "../types";
+import { LiftoscriptPrint_lines } from "../liftoscriptPrint";
 import { IPlannerProgramExercise } from "../pages/planner/models/types";
-import { PlannerProgramExercise_getState } from "../pages/planner/models/plannerProgramExercise";
 import { LinkButton } from "./linkButton";
+
+// Not a "line-through" className - RN doesn't inherit text decoration from a View into its Text
+// children the way CSS does, so it has to sit on every Text node itself.
+const strikeThrough = { textDecorationLine: "line-through" } as const;
 
 interface IProps {
   entry: IHistoryEntry;
@@ -23,87 +21,106 @@ interface IProps {
   programExercise: IPlannerProgramExercise;
   program: IEvaluatedProgram;
   stats: IStats;
+  startTime: number;
   userPromptedStateVars?: IProgramState;
   onSuppressProgress?: (isSuppressed: boolean) => void;
   forceShow?: boolean;
 }
 
 function ProgressStateChangesInner(props: IProps): JSX.Element | null {
-  const state = PlannerProgramExercise_getState(props.programExercise);
   const { entry, settings, dayData } = props;
-  const { units } = settings;
-  const result = Program_runExerciseFinishDayScript(
-    entry,
-    dayData,
-    settings,
-    state,
-    props.program.states,
-    props.programExercise,
-    props.stats,
-    props.userPromptedStateVars
-  );
-  const isFinished = Reps_isFinished(entry.sets);
-  const updatePrints = entry.updatePrints || [];
-  const showEndOfDay = props.forceShow || isFinished;
-  const onSuppressProgress = props.onSuppressProgress;
-
-  if (result.success) {
-    const { state: newState, updates, bindings } = result.data;
-    const diffState = Program_getDiffState(state, newState, units);
-    const diffVars = Program_getDiffVars(entry, updates, bindings, settings);
-    const prints = result.data.prints;
-
-    if (
-      (showEndOfDay && ObjectUtils_isNotEmpty(diffState)) ||
-      (showEndOfDay && ObjectUtils_isNotEmpty(diffVars)) ||
-      (showEndOfDay && prints.length > 0) ||
-      updatePrints.length > 0
-    ) {
-      return (
-        <View
-          data-help-id="progress-state-changes"
-          data-help="This shows how state variables of the exercise are going to change after finishing this workout day. It usually indicates progression or deload, so next time you'd do more/less reps, or lift more/less weight."
-        >
-          <View>
-            {showEndOfDay && ObjectUtils_isNotEmpty(diffVars) && (
-              <View className={props.entry.isSuppressed ? "line-through" : ""}>
-                <ExerciseChanges diffVars={diffVars} />
-              </View>
-            )}
-            {showEndOfDay && ObjectUtils_isNotEmpty(diffState) && (
-              <View className={props.entry.isSuppressed ? "line-through" : ""}>
-                <StateVariablesChanges diffState={diffState} />
-              </View>
-            )}
-            {showEndOfDay && prints.length > 0 && <Prints title="Progress Prints" prints={prints} />}
-            {updatePrints.length > 0 && <Prints title="Update Prints" prints={updatePrints} />}
-          </View>
-          {onSuppressProgress && (
-            <View>
-              <LinkButton
-                name="supress-progress"
-                className="text-xs"
-                data-testid="suppress-progress"
-                testID="suppress-progress"
-                onClick={() => {
-                  onSuppressProgress(!props.entry.isSuppressed);
-                }}
-              >
-                {props.entry.isSuppressed ? "Enable" : "Suppress"}
-              </LinkButton>
-            </View>
-          )}
-        </View>
-      );
-    }
+  const showEndOfDay = props.forceShow || Reps_isFinished(entry.sets);
+  const changes = showEndOfDay
+    ? Program_computeProgressStateChanges(
+        entry,
+        dayData,
+        settings,
+        props.programExercise,
+        props.program,
+        props.stats,
+        props.startTime,
+        props.userPromptedStateVars
+      )
+    : undefined;
+  if (showEndOfDay && !changes) {
+    return null;
   }
-  return null;
+
+  return (
+    <ProgressStateChangesView
+      diffState={changes?.diffState}
+      diffVars={changes?.diffVars}
+      prints={changes?.prints}
+      updatePrints={LiftoscriptPrint_lines(entry.updatePrintLines, entry.updatePrints)}
+      isSuppressed={entry.isSuppressed}
+      onSuppressProgress={props.onSuppressProgress}
+    />
+  );
 }
 
 export const ProgressStateChanges = memo(ProgressStateChangesInner);
 
-function ExerciseChanges({ diffVars }: { diffVars: Record<string, string | undefined> }): JSX.Element | null {
+interface IViewProps {
+  diffState?: Record<string, string | undefined>;
+  diffVars?: Record<string, string | undefined>;
+  prints?: string[];
+  updatePrints?: string[];
+  isSuppressed?: boolean;
+  onSuppressProgress?: (isSuppressed: boolean) => void;
+}
+
+export function ProgressStateChangesView(props: IViewProps): JSX.Element | null {
+  const diffState = props.diffState ?? {};
+  const diffVars = props.diffVars ?? {};
+  const prints = props.prints ?? [];
+  const updatePrints = props.updatePrints ?? [];
+  const hasDiffState = ObjectUtils_isNotEmpty(diffState);
+  const hasDiffVars = ObjectUtils_isNotEmpty(diffVars);
+  const onSuppressProgress = props.onSuppressProgress;
+
+  if (!hasDiffVars && !hasDiffState && prints.length === 0 && updatePrints.length === 0) {
+    return null;
+  }
+
+  return (
+    <View
+      data-help-id="progress-state-changes"
+      data-help="This shows how state variables of the exercise are going to change after finishing this workout day. It usually indicates progression or deload, so next time you'd do more/less reps, or lift more/less weight."
+    >
+      <View>
+        {hasDiffVars && <ExerciseChanges diffVars={diffVars} isSuppressed={props.isSuppressed} />}
+        {hasDiffState && <StateVariablesChanges diffState={diffState} isSuppressed={props.isSuppressed} />}
+        {prints.length > 0 && <Prints title="Progress Prints" prints={prints} />}
+        {updatePrints.length > 0 && <Prints title="Update Prints" prints={updatePrints} />}
+      </View>
+      {onSuppressProgress && (
+        <View>
+          <LinkButton
+            name="supress-progress"
+            className="text-xs"
+            data-testid="suppress-progress"
+            testID="suppress-progress"
+            onClick={() => {
+              onSuppressProgress(!props.isSuppressed);
+            }}
+          >
+            {props.isSuppressed ? "Enable" : "Suppress"}
+          </LinkButton>
+        </View>
+      )}
+    </View>
+  );
+}
+
+function ExerciseChanges({
+  diffVars,
+  isSuppressed,
+}: {
+  diffVars: Record<string, string | undefined>;
+  isSuppressed?: boolean;
+}): JSX.Element | null {
   if (ObjectUtils_isNotEmpty(diffVars)) {
+    const strike = isSuppressed ? strikeThrough : undefined;
     return (
       <View>
         <Text className="text-xs font-bold">Exercise Changes</Text>
@@ -114,9 +131,13 @@ function ExerciseChanges({ diffVars }: { diffVars: Record<string, string | undef
               data-testid={`variable-changes-key-${StringUtils_dashcase(key)}`}
               testID={`variable-changes-key-${StringUtils_dashcase(key)}`}
             >
-              <Text className="text-xs">
-                <Text className="text-xs italic">{key}</Text>:{" "}
+              <Text style={strike} className="text-xs">
+                <Text style={strike} className="text-xs italic">
+                  {key}
+                </Text>
+                :{" "}
                 <Text
+                  style={strike}
                   className="text-xs font-bold"
                   data-testid={`variable-changes-value-${StringUtils_dashcase(key)}`}
                   testID={`variable-changes-value-${StringUtils_dashcase(key)}`}
@@ -133,11 +154,20 @@ function ExerciseChanges({ diffVars }: { diffVars: Record<string, string | undef
   return null;
 }
 
-function StateVariablesChanges({ diffState }: { diffState: Record<string, string | undefined> }): JSX.Element | null {
+function StateVariablesChanges({
+  diffState,
+  isSuppressed,
+}: {
+  diffState: Record<string, string | undefined>;
+  isSuppressed?: boolean;
+}): JSX.Element | null {
   if (ObjectUtils_isNotEmpty(diffState)) {
+    const strike = isSuppressed ? strikeThrough : undefined;
     return (
       <View>
-        <Text className="text-xs font-bold">State Variables changes</Text>
+        <Text style={strike} className="text-xs font-bold">
+          State Variables changes
+        </Text>
         <View data-testid="state-changes" testID="state-changes">
           {ObjectUtils_keys(diffState).map((key) => (
             <View
@@ -145,9 +175,13 @@ function StateVariablesChanges({ diffState }: { diffState: Record<string, string
               data-testid={`state-changes-key-${StringUtils_dashcase(key)}`}
               testID={`state-changes-key-${StringUtils_dashcase(key)}`}
             >
-              <Text className="text-xs">
-                <Text className="text-xs italic">{key}</Text>:{" "}
+              <Text style={strike} className="text-xs">
+                <Text style={strike} className="text-xs italic">
+                  {key}
+                </Text>
+                :{" "}
                 <Text
+                  style={strike}
                   className="text-xs font-bold"
                   data-testid={`state-changes-value-${StringUtils_dashcase(key)}`}
                   testID={`state-changes-value-${StringUtils_dashcase(key)}`}
@@ -164,28 +198,15 @@ function StateVariablesChanges({ diffState }: { diffState: Record<string, string
   return null;
 }
 
-function Prints({
-  title,
-  prints,
-}: {
-  title: string;
-  prints: (IWeight | IPercentage | number)[][];
-}): JSX.Element | null {
+function Prints({ title, prints }: { title: string; prints: string[] }): JSX.Element | null {
   if (prints.length > 0) {
     return (
       <View>
         <Text className="text-xs font-bold">{title}</Text>
         <View>
-          {prints.map((print) => (
-            <View key={JSON.stringify(print)}>
-              <Text className="text-xs">
-                {print.map((p, i) => (
-                  <Text key={i}>
-                    {i > 0 ? ", " : ""}
-                    {Weight_print(p)}
-                  </Text>
-                ))}
-              </Text>
+          {prints.map((print, i) => (
+            <View key={i}>
+              <Text className="text-xs">{print}</Text>
             </View>
           ))}
         </View>

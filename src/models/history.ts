@@ -1,5 +1,6 @@
 import {
   Exercise_getIsUnilateral,
+  Exercise_getVolumeMultiplier,
   Exercise_onerm,
   Exercise_toKey,
   Exercise_get,
@@ -11,49 +12,66 @@ import {
   Exercise_targetMuscles,
   Exercise_synergistMuscles,
 } from "./exercise";
-import { Progress_getEntryId, Progress_isCurrent, Progress_lbProgress } from "./progress";
+import { Progress_isCurrent } from "./progress";
+import { UidFactory_generateUid } from "../utils/generator";
 import { CollectionUtils_sort, CollectionUtils_sortByExpr } from "../utils/collection";
 
 import {
   Weight_compare,
   Weight_build,
+  Weight_convertTo,
   Weight_getOneRepMax,
   Weight_gt,
   Weight_lt,
   Weight_gte,
   Weight_add,
   Weight_eq,
+  Weight_multiply,
 } from "./weight";
 import {
   IHistoryEntry,
+  IHistoryEntryProgressSnapshot,
   IHistoryRecord,
   ISet,
   IExerciseType,
+  I1RMFormula,
   IUnit,
   IWeight,
   ISettings,
   IScreenMuscle,
   IIntervals,
   IStorage,
+  IStats,
+  IProgramState,
 } from "../types";
-import { Collector, ICollectorFn } from "../utils/collector";
+import { ICollectorFn } from "../utils/collector";
 import {
   Reps_avgUnilateralCompletedReps,
   Reps_volume,
   Reps_isStarted,
   Reps_setVolume,
   Reps_isFinishedSet,
+  Reps_addSet,
 } from "./set";
 import { ProgramExercise_isUsingVariable } from "./programExercise";
 import { IState, updateState } from "./state";
 import { lb, lbu } from "lens-shmens";
-import { ObjectUtils_keys, ObjectUtils_clone } from "../utils/object";
+import { ObjectUtils_keys, ObjectUtils_clone, ObjectUtils_isNotEmpty } from "../utils/object";
 import { IDispatch } from "../ducks/types";
-import { NativeWorkoutBridge_pauseWorkout, NativeWorkoutBridge_resumeWorkout } from "../utils/nativeWorkoutBridge";
+import { INativeEffect } from "./nativeEffects";
 import memoize from "micro-memoize";
 import { DateUtils_firstDayOfWeekTimestamp, DateUtils_formatYYYYMMDD } from "../utils/date";
-import { IEvaluatedProgram, Program_getProgramExerciseForKeyAndDay } from "./program";
-import { PlannerProgramExercise_getState } from "../pages/planner/models/plannerProgramExercise";
+import {
+  IEvaluatedProgram,
+  Program_getProgramExerciseForKeyAndDay,
+  Program_computeProgressStateChanges,
+} from "./program";
+import {
+  PlannerProgramExercise_getState,
+  PlannerProgramExercise_currentDescription,
+} from "../pages/planner/models/plannerProgramExercise";
+import { IPlannerProgramExercise } from "../pages/planner/models/types";
+import { LiftoscriptPrint_lines } from "../liftoscriptPrint";
 import { Muscle_getAvailableMuscleGroups } from "./muscle";
 
 export interface IHistoricalEntries {
@@ -85,14 +103,33 @@ export function History_deleteRecords(storage: IStorage, ids: number[]): IStorag
   return { ...storage, history: storage.history.filter((h) => !idSet.has(h.id)) };
 }
 
+export function History_openAtExercise(record: IHistoryRecord, exerciseType?: IExerciseType): IHistoryRecord {
+  const entryIndex = exerciseType != null ? record.entries.findIndex((e) => Exercise_eq(e.exercise, exerciseType)) : -1;
+  return entryIndex === -1 ? record : { ...record, currentEntryIndex: entryIndex };
+}
+
 export function History_createCustomEntry(exerciseType: IExerciseType, index: number): IHistoryEntry {
   return {
     vtype: "history_entry",
-    id: Progress_getEntryId(exerciseType),
+    id: UidFactory_generateUid(8),
     index,
     exercise: exerciseType,
     sets: [],
     warmupSets: [],
+  };
+}
+
+export function History_createAdhocEntry(
+  exerciseType: IExerciseType,
+  index: number,
+  previousEntry: IHistoryEntry | undefined,
+  isUnilateral: boolean,
+  unit: IUnit
+): IHistoryEntry {
+  const previousSets = previousEntry?.sets ?? [];
+  return {
+    ...History_createCustomEntry(exerciseType, index),
+    sets: Reps_addSet([], isUnilateral, previousSets[previousSets.length - 1], false, unit),
   };
 }
 
@@ -101,6 +138,7 @@ export function History_finishProgramDay(
   settings: ISettings,
   day: number,
   program?: IEvaluatedProgram,
+  stats?: IStats,
   forceEndTime: number = Date.now()
 ): IHistoryRecord {
   const { deletedProgramExercises, ui, ...historyRecord } = progress;
@@ -109,15 +147,16 @@ export function History_finishProgramDay(
   return {
     ...historyRecord,
     entries: historyRecord.entries.map((entry) => {
+      const originalUpdatePrints = LiftoscriptPrint_lines(entry.updatePrintLines, entry.updatePrints);
       const programExercise =
         program && entry.programExerciseId
           ? Program_getProgramExerciseForKeyAndDay(program, day, entry.programExerciseId)
           : undefined;
       if (Progress_isCurrent(progress)) {
         const isUnilateral = Exercise_getIsUnilateral(entry.exercise, settings);
+        const { updatePrints, updatePrintLines, ...entryWithoutPrints } = entry;
         entry = {
-          ...entry,
-          updatePrints: undefined,
+          ...entryWithoutPrints,
           sets: entry.sets.map((set) => {
             return {
               ...set,
@@ -131,10 +170,23 @@ export function History_finishProgramDay(
         if (programExercise != null) {
           const state = PlannerProgramExercise_getState(programExercise);
           const useRm1 = ProgramExercise_isUsingVariable(programExercise, "rm1");
+          const descriptionSnapshot = PlannerProgramExercise_currentDescription(programExercise);
+          const progressSnapshot = History_buildProgressSnapshot(
+            entry,
+            settings,
+            programExercise,
+            progress.startTime,
+            program,
+            stats,
+            progress.userPromptedStateVars?.[entry.programExerciseId ?? ""],
+            originalUpdatePrints
+          );
           entry = {
             ...entry,
             state: { ...state },
             vars: useRm1 ? { rm1: Exercise_onerm(programExercise.exerciseType, settings) } : {},
+            ...(descriptionSnapshot != null ? { descriptionSnapshot } : {}),
+            ...(progressSnapshot != null ? { progressSnapshot } : {}),
           };
         }
       }
@@ -145,57 +197,113 @@ export function History_finishProgramDay(
     updatedAt: updatedAt,
     timerSince: undefined,
     timerMode: undefined,
+    setTimer: undefined,
+    setTimerGetReady: undefined,
     intervals: History_pauseWorkout(progress.intervals),
     ...(Progress_isCurrent(progress) ? { endTime } : {}),
   };
+}
+
+function History_buildProgressSnapshot(
+  entry: IHistoryEntry,
+  settings: ISettings,
+  programExercise: IPlannerProgramExercise,
+  startTime: number,
+  program?: IEvaluatedProgram,
+  stats?: IStats,
+  userPromptedStateVars?: IProgramState,
+  updatePrintLines?: string[]
+): IHistoryEntryProgressSnapshot | undefined {
+  const snapshot: IHistoryEntryProgressSnapshot = {};
+  if (program && stats) {
+    const changes = Program_computeProgressStateChanges(
+      entry,
+      programExercise.dayData,
+      settings,
+      programExercise,
+      program,
+      stats,
+      startTime,
+      userPromptedStateVars
+    );
+    if (changes) {
+      const diffState = History_compactDiff(changes.diffState);
+      const diffVars = History_compactDiff(changes.diffVars);
+      if (ObjectUtils_isNotEmpty(diffState)) {
+        snapshot.diffState = diffState;
+      }
+      if (ObjectUtils_isNotEmpty(diffVars)) {
+        snapshot.diffVars = diffVars;
+      }
+      if (changes.prints.length > 0) {
+        snapshot.printLines = changes.prints;
+      }
+    }
+  }
+  if (updatePrintLines && updatePrintLines.length > 0) {
+    snapshot.updatePrintLines = updatePrintLines;
+  }
+  return ObjectUtils_isNotEmpty(snapshot) ? snapshot : undefined;
+}
+
+function History_compactDiff(diff: Record<string, string | undefined>): Record<string, string> {
+  return ObjectUtils_keys(diff).reduce<Record<string, string>>((memo, key) => {
+    const value = diff[key];
+    if (value != null) {
+      memo[key] = value;
+    }
+    return memo;
+  }, {});
 }
 
 export function History_getMaxWeightSetFromEntry(entry: IHistoryEntry): ISet | undefined {
   return History_getMaxWeightSet(entry.sets);
 }
 
-export function History_getMax1RMSetFromEntry(entry: IHistoryEntry): ISet | undefined {
-  return History_getMax1RMSet(entry.sets);
+export function History_getMax1RMSetFromEntry(entry: IHistoryEntry, formula: I1RMFormula): ISet | undefined {
+  return History_getMax1RMSet(entry.sets, formula);
+}
+
+// A tie goes to more reps, then to the earlier set, as in the stable sort this replaced.
+function History_maxSetBy(sets: ISet[], weightOf: (set: ISet) => IWeight): ISet | undefined {
+  let best: ISet | undefined;
+  let bestWeight: IWeight | undefined;
+  for (const set of sets) {
+    if ((set.completedReps || 0) <= 0) {
+      continue;
+    }
+    const weight = weightOf(set);
+    if (best == null || bestWeight == null) {
+      best = set;
+      bestWeight = weight;
+      continue;
+    }
+    const weightDiff = Weight_compare(bestWeight, weight);
+    const beats =
+      weightDiff === 0 && set.completedReps && best.completedReps
+        ? best.completedReps - set.completedReps < 0
+        : weightDiff < 0;
+    if (beats) {
+      best = set;
+      bestWeight = weight;
+    }
+  }
+  return best;
 }
 
 export function History_getMaxWeightSet(sets: ISet[]): ISet | undefined {
-  return CollectionUtils_sort(
-    sets.filter((s) => (s.completedReps || 0) > 0),
-    (a, b) => {
-      const weightDiff = Weight_compare(
-        b.completedWeight ?? b.weight ?? Weight_build(0, "lb"),
-        a.completedWeight ?? a.weight ?? Weight_build(0, "lb")
-      );
-      if (weightDiff === 0 && a.completedReps && b.completedReps) {
-        return b.completedReps - a.completedReps;
-      }
-      return weightDiff;
-    }
-  )[0];
+  return History_maxSetBy(sets, (set) => set.completedWeight ?? set.weight ?? Weight_build(0, "lb"));
 }
 
-export function History_getMax1RMSet(sets: ISet[]): ISet | undefined {
-  return CollectionUtils_sort(
-    sets.filter((s) => (s.completedReps || 0) > 0),
-    (a, b) => {
-      const weightDiff = Weight_compare(
-        Weight_getOneRepMax(
-          b.completedWeight ?? b.weight ?? Weight_build(0, "lb"),
-          Reps_avgUnilateralCompletedReps(b) || 0,
-          b.completedRpe ?? b.rpe ?? 10
-        ),
-        Weight_getOneRepMax(
-          a.completedWeight ?? a.weight ?? Weight_build(0, "lb"),
-          Reps_avgUnilateralCompletedReps(a) || 0,
-          a.completedRpe ?? a.rpe ?? 10
-        )
-      );
-      if (weightDiff === 0 && a.completedReps && b.completedReps) {
-        return b.completedReps - a.completedReps;
-      }
-      return weightDiff;
-    }
-  )[0];
+export function History_getMax1RMSet(sets: ISet[], formula: I1RMFormula): ISet | undefined {
+  return History_maxSetBy(sets, (set) =>
+    Weight_getOneRepMax(
+      set.completedWeight ?? set.weight ?? Weight_build(0, "lb"),
+      Reps_avgUnilateralCompletedReps(set) || 0,
+      formula,
+      set.completedRpe ?? set.rpe ?? 10
+    )
+  );
 }
 
 export function History_findAllPersonalRecords(
@@ -237,23 +345,32 @@ export function History_collectMinAndMaxTime(): ICollectorFn<IHistoryRecord, { m
   };
 }
 
-export function History_collectProgramChangeTimes(): ICollectorFn<
-  IHistoryRecord,
-  {
-    currentProgram?: string;
-    changeProgramTimes: [number, string][];
+export function History_entryMuscleGroups(
+  entry: IHistoryEntry,
+  settings: ISettings
+): Partial<Record<IScreenMuscle | "total", { sets: number; volume: number }>> {
+  const result: Partial<Record<IScreenMuscle | "total", { sets: number; volume: number }>> = {};
+  const exercise = Exercise_get(entry.exercise, settings.exercises);
+  const targetMuscleGroups = Exercise_targetMusclesGroups(exercise, settings);
+  const synergistMuscleGroups = Exercise_synergistMusclesGroups(exercise, settings);
+  const synergistMuscleGroupToMultiplier = Exercise_synergistMusclesGroupMultipliers(exercise, settings);
+  const finishedSets = entry.sets.filter((s) => (s.completedReps || 0) > 0);
+  const volume = Reps_volume(finishedSets, settings.units).value;
+  const volumeMultiplier = Exercise_getVolumeMultiplier(entry.exercise, settings);
+  for (const muscleGroup of [...Muscle_getAvailableMuscleGroups(settings), "total"] as const) {
+    let multiplier = 0;
+    if (muscleGroup === "total") {
+      multiplier = 1;
+    } else if (targetMuscleGroups.indexOf(muscleGroup) !== -1) {
+      multiplier = 1;
+    } else if (synergistMuscleGroups.indexOf(muscleGroup) !== -1) {
+      multiplier = synergistMuscleGroupToMultiplier[muscleGroup] ?? settings.planner.synergistMultiplier;
+    }
+    if (multiplier !== 0) {
+      result[muscleGroup] = { sets: finishedSets.length * multiplier, volume: volume * multiplier * volumeMultiplier };
+    }
   }
-> {
-  return {
-    fn: (acc, hr) => {
-      if (!acc.currentProgram || acc.currentProgram !== hr.programName) {
-        acc.currentProgram = hr.programName;
-        acc.changeProgramTimes.push([new Date(Date.parse(hr.date)).getTime() / 1000, acc.currentProgram]);
-      }
-      return acc;
-    },
-    initial: { changeProgramTimes: [] },
-  };
+  return result;
 }
 
 export function History_collectMuscleGroups(
@@ -262,27 +379,16 @@ export function History_collectMuscleGroups(
   return {
     fn: (acc, hr) => {
       for (const entry of hr.entries) {
-        const exercise = Exercise_get(entry.exercise, settings.exercises);
-        const targetMuscleGroups = Exercise_targetMusclesGroups(exercise, settings);
-        const synergistMuscleGroups = Exercise_synergistMusclesGroups(exercise, settings);
-        const synergistMuscleGroupToMultiplier = Exercise_synergistMusclesGroupMultipliers(exercise, settings);
+        const entryMuscleGroups = History_entryMuscleGroups(entry, settings);
         for (const muscleGroup of [...Muscle_getAvailableMuscleGroups(settings), "total"] as const) {
-          let multiplier = 0;
-          if (muscleGroup === "total") {
-            multiplier = 1;
-          } else if (targetMuscleGroups.indexOf(muscleGroup) !== -1) {
-            multiplier = 1;
-          } else if (synergistMuscleGroups.indexOf(muscleGroup) !== -1) {
-            multiplier = synergistMuscleGroupToMultiplier[muscleGroup] ?? settings.planner.synergistMultiplier;
-          }
-          if (multiplier === 0) {
+          const contribution = entryMuscleGroups[muscleGroup];
+          if (contribution == null) {
             continue;
           }
           acc[muscleGroup] = acc[muscleGroup] || [[], [], []];
           const muscleGroupAcc = acc[muscleGroup];
           const date = new Date(hr.startTime);
           const lastTs = muscleGroupAcc[0][muscleGroupAcc[0]?.length - 1];
-          const finishedSets = entry.sets.filter((s) => (s.completedReps || 0) > 0);
           if (lastTs == null) {
             muscleGroupAcc[0].push(Math.round(date.getTime() / 1000));
             muscleGroupAcc[1].push(0);
@@ -300,9 +406,8 @@ export function History_collectMuscleGroups(
               muscleGroupAcc[2].push(0);
             }
           }
-          muscleGroupAcc[1][muscleGroupAcc[1].length - 1] +=
-            Reps_volume(finishedSets, settings.units).value * multiplier;
-          muscleGroupAcc[2][muscleGroupAcc[2].length - 1] += finishedSets.length * multiplier;
+          muscleGroupAcc[1][muscleGroupAcc[1].length - 1] += contribution.volume;
+          muscleGroupAcc[2][muscleGroupAcc[2].length - 1] += contribution.sets;
         }
       }
       return acc;
@@ -383,6 +488,186 @@ export function History_collectLastNote(
   };
 }
 
+export interface IPrevExerciseData {
+  lastEntry?: IHistoryEntry;
+  lastEntryTimestamp?: number;
+  lastWarmupEntry?: IHistoryEntry;
+  lastWarmupEntryTimestamp?: number;
+  lastNote?: string;
+  lastNoteTimestamp?: number;
+  sameDayEntry?: IHistoryEntry;
+  sameDayTimestamp?: number;
+  bestByReps: Partial<Record<number, IPrevBestSet>>;
+  bestAmrap?: IPrevBestSet;
+  count: number;
+}
+
+export interface IPrevBestSet {
+  set: ISet;
+  timestamp: number;
+}
+
+function History_amrapScore(set: ISet, weight: IWeight, reps: number, formula: I1RMFormula): number {
+  return Weight_convertTo(Weight_getOneRepMax(weight, reps, formula, set.completedRpe), "lb").value;
+}
+
+function History_bothSidesReps(set: ISet): number | undefined {
+  if (set.completedReps == null || set.completedRepsLeft == null) {
+    return set.completedReps;
+  }
+  return Math.min(set.completedReps, set.completedRepsLeft);
+}
+
+function History_recordBestSets(data: IPrevExerciseData, set: ISet, time: number, formula: I1RMFormula): void {
+  const weight = set.completedWeight;
+  const reps = History_bothSidesReps(set);
+  if (!set.isCompleted || weight == null || reps == null || reps <= 0) {
+    return;
+  }
+  const byReps = data.bestByReps[reps];
+  const byRepsWeight = byReps?.set.completedWeight;
+  if (
+    byReps == null ||
+    byRepsWeight == null ||
+    Weight_gt(weight, byRepsWeight) ||
+    (Weight_eq(weight, byRepsWeight) && time > byReps.timestamp)
+  ) {
+    data.bestByReps[reps] = { set, timestamp: time };
+  }
+  if (set.isAmrap) {
+    const amrap = data.bestAmrap;
+    const amrapWeight = amrap?.set.completedWeight;
+    const amrapReps = amrap?.set.completedReps;
+    const score = History_amrapScore(set, weight, reps, formula);
+    const amrapScore =
+      amrap != null && amrapWeight != null && amrapReps != null
+        ? History_amrapScore(amrap.set, amrapWeight, amrapReps, formula)
+        : undefined;
+    if (amrapScore == null || score > amrapScore || (score === amrapScore && amrap != null && time > amrap.timestamp)) {
+      data.bestAmrap = { set, timestamp: time };
+    }
+  }
+}
+
+export type IPrevExerciseSameDay = Pick<IHistoryRecord, "programId" | "day" | "week" | "dayInWeek">;
+
+// Records written before `week` and `dayInWeek` existed carry only the absolute `day`.
+function History_isSameProgramDay(record: IHistoryRecord, sameDay: IPrevExerciseSameDay): boolean {
+  if (record.programId !== sameDay.programId) {
+    return false;
+  }
+  if (record.week != null && record.dayInWeek != null && sameDay.week != null && sameDay.dayInWeek != null) {
+    return record.week === sameDay.week && record.dayInWeek === sameDay.dayInWeek;
+  }
+  return record.day === sameDay.day;
+}
+
+// One pass over the whole history producing, per exercise key, the data each workout-exercise card
+// needs for its first paint: the previous started entry (for "last time" set values), the recent
+// note, and how many past records contain the exercise. The workout screen builds this once and
+// shares it across all exercise tabs — replacing the per-card O(total history) scans (collectLastEntry
+// + collectLastNote + collectAllHistoryRecordsOfExerciseType) that were the dominant source of
+// mount-frame jank for users with large histories. Mirrors the semantics of those three collectors.
+export function History_buildPrevExerciseData(
+  history: IHistoryRecord[],
+  beforeTime: number,
+  formula: I1RMFormula,
+  sameDay?: IPrevExerciseSameDay,
+  onlyKeys?: ReadonlySet<string>
+): Record<string, IPrevExerciseData> {
+  const twoMonthsAgo = beforeTime - 60 * 24 * 60 * 60 * 1000;
+  const result: Record<string, IPrevExerciseData> = {};
+  for (const hr of history) {
+    const time = hr.endTime ?? hr.startTime;
+    const isBefore = time < beforeTime;
+    const isSameDay = sameDay != null && History_isSameProgramDay(hr, sameDay);
+    const seenKeys = new Set<string>();
+    for (const entry of hr.entries) {
+      const key = Exercise_toKey(entry.exercise);
+      if (onlyKeys != null && !onlyKeys.has(key)) {
+        continue;
+      }
+      let data = result[key];
+      if (data == null) {
+        data = { count: 0, bestByReps: {} };
+        result[key] = data;
+      }
+      if (!seenKeys.has(key)) {
+        seenKeys.add(key);
+        data.count += 1;
+      }
+      if (
+        isBefore &&
+        Reps_isStarted(entry.sets) &&
+        (data.lastEntryTimestamp == null || time > data.lastEntryTimestamp)
+      ) {
+        data.lastEntry = entry;
+        data.lastEntryTimestamp = time;
+      }
+      if (
+        isBefore &&
+        Reps_isStarted(entry.warmupSets) &&
+        (data.lastWarmupEntryTimestamp == null || time > data.lastWarmupEntryTimestamp)
+      ) {
+        data.lastWarmupEntry = entry;
+        data.lastWarmupEntryTimestamp = time;
+      }
+      if (
+        isBefore &&
+        isSameDay &&
+        Reps_isStarted(entry.sets) &&
+        (data.sameDayTimestamp == null || time > data.sameDayTimestamp)
+      ) {
+        data.sameDayEntry = entry;
+        data.sameDayTimestamp = time;
+      }
+      if (isBefore) {
+        for (const set of entry.sets) {
+          History_recordBestSets(data, set, time, formula);
+        }
+      }
+      if (
+        isBefore &&
+        entry.notes &&
+        time > twoMonthsAgo &&
+        (data.lastNoteTimestamp == null || time > data.lastNoteTimestamp)
+      ) {
+        data.lastNote = entry.notes;
+        data.lastNoteTimestamp = time;
+      }
+    }
+  }
+  return result;
+}
+
+// Same "last started entry for this exercise" question History_buildPrevExerciseData answers, but for
+// a single exercise the user just picked, so it doesn't pay for a map over every exercise they've ever
+// done. `excludeRecordId` skips the record being edited — when you edit a past workout, `progress` is
+// itself a history record, and without this it would seed its own weights from itself.
+export function History_findLastEntryForExerciseType(
+  history: IHistoryRecord[],
+  exerciseType: IExerciseType,
+  excludeRecordId?: number
+): IHistoryEntry | undefined {
+  let result: IHistoryEntry | undefined;
+  let resultTime: number | undefined;
+  for (const hr of history) {
+    if (hr.id === excludeRecordId) {
+      continue;
+    }
+    const time = hr.endTime ?? hr.startTime;
+    if (resultTime != null && time <= resultTime) {
+      continue;
+    }
+    const entry = hr.entries.find((e) => Exercise_eq(e.exercise, exerciseType) && Reps_isStarted(e.sets));
+    if (entry != null) {
+      result = entry;
+      resultTime = time;
+    }
+  }
+  return result;
+}
+
 export function History_collectWeightPersonalRecord(
   exerciseType: IExerciseType,
   unit: IUnit
@@ -405,7 +690,8 @@ export function History_collectWeightPersonalRecord(
 
 export function History_collect1RMPersonalRecord(
   exerciseType: IExerciseType,
-  unit: IUnit
+  unit: IUnit,
+  formula: I1RMFormula
 ): ICollectorFn<IHistoryRecord, { max1RM: IWeight; max1RMHistoryRecord?: IHistoryRecord; max1RMSet?: ISet }> {
   return {
     fn: (acc, hr) => {
@@ -413,7 +699,7 @@ export function History_collect1RMPersonalRecord(
       const allSets = entries.flatMap((e) => e.sets);
       const all1RMs = allSets.map<[ISet, IWeight]>((s) => [
         s,
-        Weight_getOneRepMax(s.completedWeight ?? s.weight ?? Weight_build(0, unit), s.completedReps || 0),
+        Weight_getOneRepMax(s.completedWeight ?? s.weight ?? Weight_build(0, unit), s.completedReps || 0, formula),
       ]);
       const max1RM = CollectionUtils_sort(all1RMs, (a, b) => Weight_compare(b[1], a[1]))[0];
       if (max1RM != null && Weight_gt(max1RM[1], acc.max1RM)) {
@@ -533,8 +819,11 @@ export function History_findPersonalRecord(
   }
 }
 
-export function History_totalRecordWeight(record: IHistoryRecord, unit: IUnit): IWeight {
-  return record.entries.reduce((memo, e) => Weight_add(memo, History_totalEntryWeight(e, unit)), Weight_build(0, unit));
+export function History_totalRecordWeight(record: IHistoryRecord, settings: ISettings): IWeight {
+  return record.entries.reduce(
+    (memo, e) => Weight_add(memo, History_totalEntryWeight(e, settings)),
+    Weight_build(0, settings.units)
+  );
 }
 
 export function History_totalRecordReps(record: IHistoryRecord): number {
@@ -545,10 +834,12 @@ export function History_totalRecordSets(record: IHistoryRecord): number {
   return record.entries.reduce((memo, e) => memo + History_totalEntrySets(e), 0);
 }
 
-export function History_totalEntryWeight(entry: IHistoryEntry, unit: IUnit): IWeight {
-  return entry.sets
+export function History_totalEntryWeight(entry: IHistoryEntry, settings: ISettings): IWeight {
+  const unit = settings.units;
+  const volume = entry.sets
     .filter((s) => (s.completedReps || 0) > 0)
     .reduce((memo, set) => Weight_add(memo, Reps_setVolume(set, unit)), Weight_build(0, unit));
+  return Weight_multiply(volume, Exercise_getVolumeMultiplier(entry.exercise, settings));
 }
 
 export function History_totalEntryReps(entry: IHistoryEntry): number {
@@ -668,43 +959,28 @@ export function History_exportAsCSV(history: IHistoryRecord[], settings: ISettin
       "Target Muscles",
       "Synergist Muscles",
       "Notes",
+      "Completed Reps Left",
+      "Required Set Time Seconds",
+      "Is Overflow Set Time?",
+      "Completed Set Time Seconds",
+      "Completed Set Time Left Seconds",
     ],
   ];
 
   for (const historyRecord of history) {
     for (const entry of historyRecord.entries) {
       const exercise = Exercise_get(entry.exercise, settings.exercises);
-      for (const warmupSet of entry.warmupSets) {
+      const setsWithWarmupFlag: [ISet, number][] = [
+        ...entry.warmupSets.map((s): [ISet, number] => [s, 1]),
+        ...entry.sets.map((s): [ISet, number] => [s, 0]),
+      ];
+      for (const [set, isWarmup] of setsWithWarmupFlag) {
         lines.push([
           historyRecord.date,
           historyRecord.programName,
           historyRecord.dayName,
           Exercise_fullName(exercise, settings),
-          1,
-          warmupSet.reps ?? null,
-          warmupSet.completedReps ?? null,
-          warmupSet.isAmrap ? 1 : 0,
-          warmupSet.rpe ?? null,
-          warmupSet.completedRpe ?? null,
-          warmupSet.logRpe ? 1 : 0,
-          warmupSet.weight?.value ?? null,
-          warmupSet.weight?.unit ?? null,
-          warmupSet.completedWeight?.value ?? null,
-          warmupSet.completedWeight?.unit ?? null,
-          warmupSet.askWeight ? 1 : 0,
-          warmupSet.timestamp != null ? new Date(warmupSet.timestamp || 0).toISOString() : null,
-          Exercise_targetMuscles(exercise, settings).join(","),
-          Exercise_synergistMuscles(exercise, settings).join(","),
-          entry.notes ?? "",
-        ]);
-      }
-      for (const set of entry.sets) {
-        lines.push([
-          historyRecord.date,
-          historyRecord.programName,
-          historyRecord.dayName,
-          Exercise_fullName(exercise, settings),
-          0,
+          isWarmup,
           set.reps ?? null,
           set.completedReps ?? null,
           set.isAmrap ? 1 : 0,
@@ -720,6 +996,11 @@ export function History_exportAsCSV(history: IHistoryRecord[], settings: ISettin
           Exercise_targetMuscles(exercise, settings).join(","),
           Exercise_synergistMuscles(exercise, settings).join(","),
           entry.notes ?? "",
+          set.completedRepsLeft ?? null,
+          set.setTimer ?? null,
+          set.isOverflowSetTimer ? 1 : 0,
+          set.completedSetTimer ?? null,
+          set.completedSetTimerLeft ?? null,
         ]);
       }
     }
@@ -728,9 +1009,8 @@ export function History_exportAsCSV(history: IHistoryRecord[], settings: ISettin
   return lines;
 }
 
-export function History_pauseWorkoutAction(dispatch: IDispatch): void {
+export function History_pauseWorkoutState(dispatch: IDispatch): void {
   const lensGetters = { progress: lb<IState>().p("storage").pi("progress").get() };
-  NativeWorkoutBridge_pauseWorkout();
   updateState(
     dispatch,
     [
@@ -760,29 +1040,12 @@ export function History_pauseWorkout(intervals?: IIntervals): IIntervals | undef
   }
 }
 
-export function History_resumeWorkoutAction(
-  dispatch: IDispatch,
-  isPlayground: boolean,
-  settings: ISettings,
-  hasSubscription: boolean
-): void {
-  updateState(
-    dispatch,
-    [
-      Progress_lbProgress().recordModify((progress) => {
-        const intervals = History_resumeWorkout(progress, isPlayground, settings.timers.reminder, hasSubscription);
-        return { ...progress, intervals };
-      }),
-    ],
-    "Resume workout"
-  );
-}
-
 export function History_isPaused(intervals?: IIntervals): boolean {
   return intervals ? intervals.length === 0 || intervals[intervals.length - 1][1] != null : false;
 }
 
 export function History_resumeWorkout(
+  effects: INativeEffect[],
   historyRecord: IHistoryRecord,
   isPlayground: boolean,
   reminder: number | undefined,
@@ -792,11 +1055,7 @@ export function History_resumeWorkout(
   if (History_isPaused(intervals)) {
     const isStart = !intervals || intervals.length === 0;
     if (!isPlayground && Progress_isCurrent(historyRecord)) {
-      NativeWorkoutBridge_resumeWorkout({
-        reminder: reminder || 0,
-        isStart,
-        hasSubscription,
-      });
+      effects.push({ type: "resumeWorkout", reminder: reminder || 0, isStart, hasSubscription });
     }
     const newIntervals = intervals ? ObjectUtils_clone(intervals) : [];
     newIntervals.push([Date.now(), undefined]);
@@ -806,7 +1065,9 @@ export function History_resumeWorkout(
   }
 }
 
-export function History_workoutTime(historyRecord: IHistoryRecord): number {
+export function History_workoutTime(
+  historyRecord: Pick<IHistoryRecord, "startTime" | "endTime" | "intervals">
+): number {
   const intervals = historyRecord.intervals || [[historyRecord.startTime, historyRecord.endTime || Date.now()]];
   return intervals.reduce((memo, interval) => {
     return memo + ((interval[1] || Date.now()) - interval[0]);
@@ -824,7 +1085,7 @@ export const History_getDateToHistory = memoize(
 );
 
 export const History_getPersonalRecords = memoize(
-  (history: IHistoryRecord[]): IPersonalRecords => {
+  (history: IHistoryRecord[], formula: I1RMFormula): IPersonalRecords => {
     const result: IPersonalRecords = {};
     const sortedHistory = CollectionUtils_sortByExpr(history, (hr) => hr.endTime ?? hr.startTime);
     const max1RMSets: Partial<Record<string, ISet | undefined>> = {};
@@ -847,11 +1108,12 @@ export const History_getPersonalRecords = memoize(
           result[record.id]![key]!.maxWeightSet = thisMaxWeightSet;
         }
 
-        const thisMax1RMSet = History_getMax1RMSetFromEntry(entry);
+        const thisMax1RMSet = History_getMax1RMSetFromEntry(entry, formula);
         const thisMax1RM = thisMax1RMSet
           ? Weight_getOneRepMax(
               thisMax1RMSet.completedWeight ?? thisMax1RMSet.weight ?? Weight_build(0, "lb"),
               Reps_avgUnilateralCompletedReps(thisMax1RMSet) || 0,
+              formula,
               thisMax1RMSet.completedRpe ?? thisMax1RMSet.rpe
             )
           : undefined;
@@ -860,6 +1122,7 @@ export const History_getPersonalRecords = memoize(
           ? Weight_getOneRepMax(
               lastMax1RMSet.completedWeight ?? lastMax1RMSet.weight ?? Weight_build(0, "lb"),
               lastMax1RMSet ? Reps_avgUnilateralCompletedReps(lastMax1RMSet) || 0 : 0,
+              formula,
               lastMax1RMSet.completedRpe ?? lastMax1RMSet.rpe
             )
           : undefined;
@@ -876,30 +1139,6 @@ export const History_getPersonalRecords = memoize(
     return result;
   },
   { maxSize: 10 }
-);
-
-export interface IGraphsAggregates {
-  sortedHistory: IHistoryRecord[];
-  muscleGroupsData: Record<IScreenMuscle | "total", [number[], number[], number[]]>;
-  programChangeTimes: { currentProgram?: string; changeProgramTimes: [number, string][] };
-}
-
-// Aggregates used by the Graphs screen. Memoized by history+settings refs (lens-shmens
-// gives us stable refs for unchanged subtrees), so this returns instantly across screen
-// mount/unmount cycles. Also called from App.native.tsx during idle time to warm the
-// cache so the first Graphs visit is fast.
-export const History_getGraphsAggregates = memoize(
-  (history: IHistoryRecord[], settings: ISettings): IGraphsAggregates => {
-    const sortedHistory = CollectionUtils_sort(history, (a, b) => {
-      return new Date(Date.parse(a.date)).getTime() - new Date(Date.parse(b.date)).getTime();
-    });
-    const [muscleGroupsData, programChangeTimes] = Collector.build(sortedHistory)
-      .addFn(History_collectMuscleGroups(settings))
-      .addFn(History_collectProgramChangeTimes())
-      .run();
-    return { sortedHistory, muscleGroupsData, programChangeTimes };
-  },
-  { maxSize: 5 }
 );
 
 export interface IHomeWeekData {
@@ -941,12 +1180,12 @@ export interface IHomeAggregates {
 }
 
 export const History_getHomeAggregates = memoize(
-  (history: IHistoryRecord[], startWeekFromMonday: boolean): IHomeAggregates => {
+  (history: IHistoryRecord[], startWeekFromMonday: boolean, formula: I1RMFormula): IHomeAggregates => {
     const sortedHistoryDesc = CollectionUtils_sort(history, (a, b) => {
       return new Date(Date.parse(b.date)).getTime() - new Date(Date.parse(a.date)).getTime();
     });
     const weeksData = buildHomeWeekData(sortedHistoryDesc, startWeekFromMonday);
-    const prs = History_getPersonalRecords(history);
+    const prs = History_getPersonalRecords(history, formula);
     return { sortedHistoryDesc, weeksData, prs };
   },
   { maxSize: 3 }

@@ -22,6 +22,8 @@
     <uses-permission android:name="android.permission.health.WRITE_BODY_FAT" />
     <uses-permission android:name="android.permission.health.WRITE_EXERCISE" />
     <uses-permission android:name="android.permission.health.WRITE_ACTIVE_CALORIES_BURNED" />
+    <uses-permission android:name="android.permission.health.READ_SLEEP" />
+    <uses-permission android:name="android.permission.health.READ_NUTRITION" />
 
     <queries>
         <intent>
@@ -72,6 +74,7 @@
             <data android:host="www.liftosaur.com" />
             <data android:path="/program" />
             <data android:pathPrefix="/p/" />
+            <data android:pathPrefix="/f/" />
         </intent-filter>
       </activity>
       <provider
@@ -95,6 +98,13 @@
           <action android:name="com.liftosaur.premium.ACTION_ADJUST_TIMER_MINUS" />
         </intent-filter>
       </receiver>
+      <service
+        android:name=".push.LiftosaurMessagingService"
+        android:exported="false">
+        <intent-filter>
+          <action android:name="com.google.firebase.MESSAGING_EVENT" />
+        </intent-filter>
+      </service>
       <service
         android:name=".liveactivity.WorkoutForegroundService"
         android:foregroundServiceType="specialUse"

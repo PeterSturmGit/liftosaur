@@ -1,20 +1,20 @@
 import {
   startpage,
   PlaywrightUtils_disableSubscriptions,
-  PlaywrightUtils_swipeLeft,
   PlaywrightUtils_typeKeyboard,
   PlaywrightUtils_selectBuiltin,
   PlaywrightUtils_disableTours,
+  PlaywrightUtils_selectOption,
 } from "./playwrightUtils";
 import { test, expect } from "@playwright/test";
 
 test("Empty Workout", async ({ page }) => {
   page.on("dialog", (dialog) => dialog.accept());
   await page.goto(startpage + "?skipintro=1&nosync=true");
-  PlaywrightUtils_disableTours(page);
+  await PlaywrightUtils_disableTours(page);
   await PlaywrightUtils_selectBuiltin(page);
   await page.getByRole("button", { name: "Basic Beginner Routine" }).click();
-  PlaywrightUtils_disableSubscriptions(page);
+  await PlaywrightUtils_disableSubscriptions(page);
   await page.getByTestId("clone-program").click();
 
   await page.getByTestId("footer-workout").click();
@@ -26,8 +26,8 @@ test("Empty Workout", async ({ page }) => {
 
   await page.getByTestId("add-workout-set").click();
 
-  await PlaywrightUtils_swipeLeft(page, page.getByTestId("entry-bench-press").getByTestId("workout-set-target"));
-  await page.getByTestId("entry-bench-press").getByTestId("edit-set-target").click();
+  await page.getByTestId("entry-bench-press").getByTestId("set-options").click();
+  await page.getByTestId("edit-set-target").click();
 
   await PlaywrightUtils_typeKeyboard(page, page.getByTestId("input-target-maxreps-field"), "5");
   await PlaywrightUtils_typeKeyboard(page, page.getByTestId("input-target-weight-field"), "80");
@@ -105,7 +105,8 @@ test("Empty Workout", async ({ page }) => {
   ).toHaveText("5 × 150lb");
 
   await page.getByTestId("history-record").nth(1).click();
-  await page.getByTestId("save-to-program").click();
+  await page.getByTestId("workout-menu").click();
+  await page.getByTestId("workout-menu-createProgramDay").click();
   await page.getByTestId("menu-item-next-day-picker-2").click();
 
   await page.getByTestId("footer-workout").click();
@@ -141,7 +142,8 @@ test("Empty Workout", async ({ page }) => {
   await page.getByTestId("bottom-sheet-close").click();
   await page.getByTestId("navbar-back").click();
   await page.getByTestId("history-record").nth(1).click();
-  await page.getByTestId("save-to-program").click();
+  await page.getByTestId("workout-menu").click();
+  await page.getByTestId("workout-menu-createProgramDay").click();
   await page.getByTestId("create-program-from-adhoc").click();
 
   await page.getByTestId("modal-create-program-input").fill("Adhoccy");
@@ -150,9 +152,7 @@ test("Empty Workout", async ({ page }) => {
   await page.getByTestId("footer-workout").click();
   await page.getByTestId("bottom-sheet").getByTestId("change-next-day").click();
 
-  await page.getByTestId("menu-item-value-program").click();
-  await page.getByTestId("scroll-barrel-item-adhoccy").scrollIntoViewIfNeeded();
-  await page.getByTestId("scroll-barrel-item-adhoccy").click();
+  await PlaywrightUtils_selectOption(page.getByTestId("menu-item-value-program"), "adhoccy");
   await page.waitForTimeout(1000);
   await page.getByTestId("menu-item-next-day-picker-1").click();
 

@@ -12,7 +12,8 @@ import {
   Program_applyEvaluatedProgram,
   Program_runAllFinishDayScripts,
 } from "../../../models/program";
-import { Settings_build, Settings_getTheme } from "../../../models/settings";
+import { Settings_build } from "../../../models/settings";
+import { AppliedTheme_get } from "../../../utils/appliedTheme";
 import { IPlannerProgram, IPlannerProgramDay, IPlannerProgramWeek, IProgram, ISettings, IStats } from "../../../types";
 import { useLensReducer } from "../../../utils/useLensReducer";
 import { PlannerEditorView } from "../../planner/components/plannerEditorView";
@@ -82,7 +83,6 @@ Bench Press / 3x8 100lb / progress: dp(5lb, 8, 12)
       weekIndex: 0,
       exerciseUi: { edit: new Set(), collapsed: new Set() },
       dayUi: { collapsed: new Set() },
-      weekUi: { collapsed: new Set() },
     },
     history: {
       past: [],
@@ -106,11 +106,11 @@ Bench Press / 3x8 100lb / progress: dp(5lb, 8, 12)
         <div className="mb-4 leading-relaxed">
           Change the sets, reps or weight or add "Bicep Curl /{" "}
           <span style={{ color: Tailwind_semantic().syntax.atom }}>3x10</span> /{" "}
-          <span style={{ color: Tailwind_semantic().syntax.atom }}>12</span>" on a new line.
+          <span style={{ color: Tailwind_semantic().syntax.atom }}>20lb</span>" on a new line.
         </div>
         <PlannerEditorView
           name="Exercises"
-          theme={Settings_getTheme(settings)}
+          theme={AppliedTheme_get(settings)}
           exerciseFullNames={exerciseFullNames}
           customExercises={{}}
           lineNumbers={true}
@@ -199,7 +199,7 @@ function MainPlayground(props: IMainPlaygroundProps): JSX.Element {
 
   const dispatch: IDispatch = useCallback(
     (async (action: unknown) => {
-      const newProgress = buildCardsReducer(settings, stats, undefined)(progress, action as ICardsAction);
+      const newProgress = buildCardsReducer([], settings, stats, undefined)(progress, action as ICardsAction);
       track({ name: "main_playground" });
       setProgress(newProgress);
     }) as IDispatch,

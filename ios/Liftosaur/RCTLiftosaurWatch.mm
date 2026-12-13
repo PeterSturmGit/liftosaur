@@ -51,6 +51,13 @@ RCT_EXPORT_MODULE(LiftosaurWatch)
   resolve(nil);
 }
 
+- (void)sendStorageAckToWatch:(NSArray *)historyIds
+                      resolve:(RCTPromiseResolveBlock)resolve
+                       reject:(RCTPromiseRejectBlock)reject {
+  [[LiftosaurWatchImpl shared] sendStorageAck:historyIds];
+  resolve(nil);
+}
+
 - (void)sendNoAuthToWatch:(RCTPromiseResolveBlock)resolve
                    reject:(RCTPromiseRejectBlock)reject {
   [[LiftosaurWatchImpl shared] sendNoAuth];
@@ -66,19 +73,6 @@ RCT_EXPORT_MODULE(LiftosaurWatch)
 - (void)clearWatchStorage:(RCTPromiseResolveBlock)resolve
                    reject:(RCTPromiseRejectBlock)reject {
   [[LiftosaurWatchImpl shared] clearStorage];
-  resolve(nil);
-}
-
-- (void)sendFinishWorkoutToWatch:(RCTPromiseResolveBlock)resolve
-                          reject:(RCTPromiseRejectBlock)reject {
-  [[LiftosaurWatchImpl shared] sendFinishWorkoutWithCompletion:^(BOOL watchSaved) {
-    resolve(@(watchSaved));
-  }];
-}
-
-- (void)sendDiscardWorkoutToWatch:(RCTPromiseResolveBlock)resolve
-                           reject:(RCTPromiseRejectBlock)reject {
-  [[LiftosaurWatchImpl shared] sendDiscardWorkout];
   resolve(nil);
 }
 

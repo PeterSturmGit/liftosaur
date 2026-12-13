@@ -1,5 +1,6 @@
 declare let __BUNDLE_VERSION_WATCH_IOS__: number;
 declare let __BUNDLE_VERSION_WATCH_ANDROID__: number;
+declare let __COMMIT_HASH__: string;
 
 // These markers are used by native apps to detect watch bundle version changes
 const BUNDLE_VERSION_WATCH_IOS = __BUNDLE_VERSION_WATCH_IOS__;
@@ -9,6 +10,10 @@ void BUNDLE_VERSION_WATCH_IOS;
 // eslint-disable-next-line no-void
 void BUNDLE_VERSION_WATCH_ANDROID;
 
+// Runs at eval time, so it reports which bundle the engine actually loaded — the embedded one or
+// whichever update is active. The only way to tell them apart from a device log.
+console.log(`watch bundle commit ${__COMMIT_HASH__}`);
+
 import {
   Program_evaluate,
   Program_nextHistoryRecordFromEvaluated,
@@ -17,6 +22,7 @@ import {
 } from "../models/program";
 import { Exercise_get, Exercise_getIsUnilateral, Exercise_toKey } from "../models/exercise";
 import { Storage_validateStorage, Storage_updateVersions, Storage_mergeStorage } from "../models/storage";
+import { WatchStorageAccount_isOtherAccount } from "../models/watchStorageAccount";
 import {
   History_isPaused,
   History_pauseWorkout,
@@ -27,7 +33,6 @@ import {
   History_totalRecordReps,
   History_getStartedEntries,
   History_collectMuscleGroups,
-  History_calories,
 } from "../models/history";
 import { Reps_setWarmupStatus, Reps_setsStatus, Reps_findNextEntryAndSetIndex, Reps_addSet } from "../models/set";
 import { IStorageUpdate2, Sync_getStorageUpdate2 } from "../utils/sync";
@@ -45,26 +50,34 @@ import {
   IUnit,
   IPercentageUnit,
   IProgram,
+  ITimedSetSide,
 } from "../types";
 import { IEither } from "../utils/types";
 import { getLatestMigrationVersion } from "../migrations/migrations";
 import { runMigrations, unrunMigrations } from "../migrations/runner";
 import { ExerciseImageUtils_url } from "../models/exerciseImage";
 import {
-  Weight_calculatePlates,
-  Weight_formatOneSide,
+  Weight_realizeLoad,
   Weight_increment,
   Weight_decrement,
   Weight_round,
   Weight_is,
   Weight_isPct,
 } from "../models/weight";
+import { WorkoutOutcome_add } from "../models/workoutOutcome";
+import { EquipmentLoadText_line } from "../models/equipmentLoadText";
+import { IWatchHealthBinding, IWatchHealthDecision, WatchHealthDecision_decide } from "../models/watchHealthDecision";
 import {
   Progress_finishWorkout,
   Progress_completeSetAction,
   Progress_updateTimer,
   Progress_changeAmrapAction,
   Progress_stopTimerPure,
+  Progress_checkSetTimer,
+  Progress_isSetTimerCheckDue,
+  Progress_closeTimedSet,
+  Progress_startSetTimerWork,
+  Progress_getActiveSetTimer,
 } from "../models/progress";
 import { Equipment_getUnitOrDefaultForExerciseType } from "../models/equipment";
 import {
@@ -74,16 +87,23 @@ import {
 import { ObjectUtils_keys } from "../utils/object";
 import { Collector } from "../utils/collector";
 import { Muscle_getMuscleGroupName } from "../models/muscle";
-import { SendMessage_toIos } from "../utils/sendMessage";
 import { LiveActivityManager_updateProgressLiveActivity } from "../utils/liveActivityManager";
+import { INativeEffect, INativeEffectBridges, NativeEffects_apply } from "../models/nativeEffects";
+import { WatchHostTimerBridge, WatchHostWorkoutBridge } from "./watchHostBridges";
+import { WatchBridge } from "../utils/nativeWatchBridge";
+import { WorkoutMirroring } from "../utils/nativeWorkoutMirroringBridge";
+import { TimedSet_toView, TimedSet_withRecorded } from "../models/timedSet";
 import { Subscriptions_hasSubscription } from "../utils/subscriptions";
 import { lg } from "../utils/posthog";
 import { CollectionUtils_uniqByExpr } from "../utils/collection";
+import { WatchStorageFilter_filterForPhone } from "../utils/watchStorageFilter";
+import { WatchHistoryPrune_prune } from "../utils/watchHistoryPrune";
 
 export interface IWatchHistoryRecord {
   dayName: string;
   programName: string;
   exercises: IWatchHistoryEntry[];
+  currentEntryIndex: number;
 }
 
 export interface IWatchHistoryEntry {
@@ -127,6 +147,27 @@ export interface IWatchRestTimer {
   timer: number;
 }
 
+export interface IWatchSetTimerModal {
+  entryIndex: number;
+  // Work-set index (excludes warmups) — what recordSetTimer/closeSetTimer expect.
+  setIndex: number;
+  startedAt: number;
+  phase: "getReady" | "work";
+  getReady: number;
+  setTimer: number;
+  isOverflow: boolean;
+  isCompleted: boolean;
+  restTimer: number;
+  exerciseName: string;
+  imageUrl?: string;
+  // 1-based, counted across warmups+work (the absolute index) to match the rest timer view.
+  currentSet: number;
+  totalSets: number;
+  phaseId: string;
+  side: ITimedSetSide;
+  recordedThisSide: boolean;
+}
+
 export interface IWatchWorkoutStatus {
   isPaused: boolean;
   intervals: [number, number | null][];
@@ -135,6 +176,14 @@ export interface IWatchWorkoutStatus {
 
 export interface IWatchCompleteSetResult {
   amrapModal?: IWatchAmrapModal;
+}
+
+// Crown edits that haven't reached storage yet, sent along with the completion that would otherwise race
+// them. An absent field means "keep whatever storage has" — see WatchSetLogValues on the Swift side.
+export interface IWatchSetLogValues {
+  reps?: number;
+  repsLeft?: number;
+  weight?: number;
 }
 
 export interface IWatchSet {
@@ -147,12 +196,15 @@ export interface IWatchSet {
   askWeight?: boolean;
   rpe?: number;
   timer?: number;
+  setTimer?: number;
   label?: string;
   isCompleted?: boolean;
   completedReps?: number;
   completedRepsLeft?: number;
   completedWeight?: IWeight;
   completedRpe?: number;
+  completedSetTimer?: number;
+  completedSetTimerLeft?: number;
   status: IWatchSetStatus;
   plates?: string;
   isWarmup: boolean;
@@ -204,10 +256,10 @@ function setToWatchSet(
   let plates: string | undefined;
   const weightForPlates = set.completedWeight ?? set.weight;
   if (weightForPlates) {
-    const unit = weightForPlates.unit;
-    const { plates: platesArr } = Weight_calculatePlates(weightForPlates, settings, unit, exerciseType);
-    if (platesArr.length > 0) {
-      plates = Weight_formatOneSide(settings, platesArr, exerciseType);
+    const load = Weight_realizeLoad(weightForPlates, settings, exerciseType, isWarmup);
+    const text = EquipmentLoadText_line(load);
+    if (text !== "") {
+      plates = text;
     }
   }
   return {
@@ -220,12 +272,15 @@ function setToWatchSet(
     askWeight: set.askWeight,
     rpe: set.rpe,
     timer: set.timer,
+    setTimer: set.setTimer,
     label: set.label,
     isCompleted: set.isCompleted,
     completedReps: set.completedReps,
     completedRepsLeft: isUnilateral ? set.completedRepsLeft : undefined,
     completedWeight: set.completedWeight,
     completedRpe: set.completedRpe,
+    completedSetTimer: set.completedSetTimer,
+    completedSetTimerLeft: isUnilateral ? set.completedSetTimerLeft : undefined,
     status: isWarmup ? Reps_setWarmupStatus([set]) : Reps_setsStatus([set]),
     plates,
     isWarmup,
@@ -234,6 +289,13 @@ function setToWatchSet(
 }
 
 // Cache validated storage to avoid re-parsing/validating on every call
+const watchBridges: INativeEffectBridges = {
+  timer: new WatchHostTimerBridge(),
+  workout: new WatchHostWorkoutBridge(),
+  watch: new WatchBridge(),
+  mirroring: new WorkoutMirroring(),
+};
+
 let cachedStorage: IStorage | null = null;
 let cachedStorageVersion: number = 0; // Incremented on each mutation
 let hasValidatedOnceThisSession: boolean = false; // Only validate once per app session
@@ -387,13 +449,15 @@ class LiftosaurWatch {
   private static modifyStorage(
     storageJson: string,
     deviceId: string,
-    cb: (storage: IStorage) => IEither<IStorage, string>
+    cb: (storage: IStorage, effects: INativeEffect[]) => IEither<IStorage, string>
   ): string {
     return this.getStorage<IStorage>(storageJson, (storage) => {
-      const newStorageResult = cb(storage);
+      const effects: INativeEffect[] = [];
+      const newStorageResult = cb(storage, effects);
       if (!newStorageResult.success) {
         return { success: false, error: newStorageResult.error };
       }
+      NativeEffects_apply(watchBridges, effects);
       const newStorage = newStorageResult.data;
       const newVersions = Storage_updateVersions(storage, newStorage, deviceId);
       newStorage._versions = newVersions;
@@ -406,13 +470,15 @@ class LiftosaurWatch {
   private static modifyStorageFresh(
     storageJson: string,
     deviceId: string,
-    cb: (storage: IStorage) => IEither<IStorage, string>
+    cb: (storage: IStorage, effects: INativeEffect[]) => IEither<IStorage, string>
   ): string {
     return this.getStorageFresh<IStorage>(storageJson, (storage) => {
-      const newStorageResult = cb(storage);
+      const effects: INativeEffect[] = [];
+      const newStorageResult = cb(storage, effects);
       if (!newStorageResult.success) {
         return { success: false, error: newStorageResult.error };
       }
+      NativeEffects_apply(watchBridges, effects);
       const newStorage = newStorageResult.data;
       const newVersions = Storage_updateVersions(storage, newStorage, deviceId);
       newStorage._versions = newVersions;
@@ -450,6 +516,7 @@ class LiftosaurWatch {
       dayName: historyRecord.dayName,
       programName: historyRecord.programName,
       exercises,
+      currentEntryIndex: historyRecord.currentEntryIndex ?? 0,
     };
   }
 
@@ -481,15 +548,15 @@ class LiftosaurWatch {
     });
   }
 
-  public static finishWorkout(storageJson: string, deviceId: string): string {
-    return this.modifyStorage(storageJson, deviceId, (storage) => {
+  public static finishWorkout(storageJson: string, deviceId: string, healthSync: boolean = false): string {
+    return this.modifyStorage(storageJson, deviceId, (storage, effects) => {
       const progress = storage.progress?.[0];
       if (!progress) {
         return { success: false, error: "No progress to finish" };
       }
       lg("watch-finish-workout", { workout: JSON.stringify(progress) });
       lg("ls-finish-workout");
-      const newStorage = Progress_finishWorkout(storage, progress);
+      const newStorage = Progress_finishWorkout(effects, storage, progress, healthSync);
       return { success: true, data: newStorage };
     });
   }
@@ -526,8 +593,40 @@ class LiftosaurWatch {
   public static discardWorkout(storageJson: string, deviceId: string): string {
     return this.modifyStorage(storageJson, deviceId, (storage) => {
       lg("watch-discard-workout");
-      const updatedStorage: IStorage = { ...storage, progress: [] };
+      const progress = storage.progress?.[0];
+      const updatedStorage: IStorage = {
+        ...storage,
+        progress: [],
+        workoutOutcomes:
+          progress != null
+            ? WorkoutOutcome_add(storage.workoutOutcomes, {
+                id: progress.startTime,
+                outcome: "discard",
+                healthSync: false,
+                endTime: Date.now(),
+              })
+            : storage.workoutOutcomes,
+      };
       return { success: true, data: updatedStorage };
+    });
+  }
+
+  public static healthSessionDecision(
+    storageJson: string,
+    bindingJson: string,
+    nowMs: number,
+    hasSession: boolean
+  ): string {
+    return this.getStorage<IWatchHealthDecision>(storageJson, (storage) => {
+      const binding = bindingJson ? (JSON.parse(bindingJson) as IWatchHealthBinding) : undefined;
+      const decision = WatchHealthDecision_decide({
+        progress: storage.progress?.[0],
+        outcomes: storage.workoutOutcomes ?? [],
+        binding,
+        hasSession,
+        nowMs,
+      });
+      return { success: true, data: decision };
     });
   }
 
@@ -541,7 +640,7 @@ class LiftosaurWatch {
       if (lastSyncedStorage.version != null && unrunMigrations(lastSyncedStorage).length > 0) {
         lastSyncedStorage = runMigrations(lastSyncedStorage);
       }
-      const update: IStorageUpdate2 = Sync_getStorageUpdate2(currentStorage, lastSyncedStorage, deviceId);
+      const update: IStorageUpdate2 = Sync_getStorageUpdate2(currentStorage, lastSyncedStorage._versions, deviceId);
       return JSON.stringify(update);
     } catch (e) {
       return JSON.stringify({ error: String(e) });
@@ -552,7 +651,9 @@ class LiftosaurWatch {
     try {
       const currentStorage = JSON.parse(currentStorageJson) as IStorage;
       const incomingStorage = JSON.parse(incomingStorageJson) as IStorage;
-      const merged = Storage_mergeStorage(currentStorage, incomingStorage, deviceId);
+      const merged = WatchStorageAccount_isOtherAccount(currentStorage, incomingStorage)
+        ? runMigrations(incomingStorage)
+        : Storage_mergeStorage(currentStorage, incomingStorage, deviceId);
       // Update cache with merged result so next operation doesn't need to re-validate
       cachedStorage = merged;
       cachedStorageVersion += 1;
@@ -587,7 +688,7 @@ class LiftosaurWatch {
     restTimer: number,
     restTimerSince: number
   ): string {
-    return this.modifyStorageFresh(storageJson, deviceId, (storage): IEither<IStorage, string> => {
+    return this.modifyStorageFresh(storageJson, deviceId, (storage, effects): IEither<IStorage, string> => {
       const progress = storage.progress?.[0];
       if (!progress) {
         return { success: false, error: "No active workout" };
@@ -612,6 +713,7 @@ class LiftosaurWatch {
         console.log(`Main App: Set already completed, refreshing live activity`);
         const program = getProgram(storage);
         LiveActivityManager_updateProgressLiveActivity(
+          effects,
           program,
           progress,
           storage.settings,
@@ -624,6 +726,7 @@ class LiftosaurWatch {
         return { success: true, data: storage };
       }
       const newProgress = Progress_completeSetAction(
+        effects,
         storage.settings,
         storage.stats,
         progress,
@@ -658,7 +761,7 @@ class LiftosaurWatch {
     setIndex: number,
     skipLiveActivityUpdate: boolean
   ): string {
-    return this.modifyStorageFresh(storageJson, deviceId, (storage): IEither<IStorage, string> => {
+    return this.modifyStorageFresh(storageJson, deviceId, (storage, effects): IEither<IStorage, string> => {
       const progress = storage.progress?.[0];
       if (!progress) {
         return { success: false, error: "No active workout" };
@@ -676,6 +779,7 @@ class LiftosaurWatch {
         );
         if (!skipLiveActivityUpdate) {
           LiveActivityManager_updateProgressLiveActivity(
+            effects,
             program,
             progress,
             storage.settings,
@@ -688,6 +792,7 @@ class LiftosaurWatch {
         }
       } else {
         const newProgress = Progress_updateTimer(
+          effects,
           progress,
           program,
           action === "increase" ? timer + 15 : Math.max(0, timer - 15),
@@ -708,16 +813,30 @@ class LiftosaurWatch {
     });
   }
 
-  public static completeSet(storageJson: string, deviceId: string, entryIndex: number, globalSetIndex: number): string {
-    return this.modifyStorage(storageJson, deviceId, (storage): IEither<IStorage, string> => {
+  public static completeSet(
+    storageJson: string,
+    deviceId: string,
+    entryIndex: number,
+    globalSetIndex: number,
+    logValuesJson?: string
+  ): string {
+    let logValues: IWatchSetLogValues | undefined;
+    if (logValuesJson) {
+      try {
+        logValues = JSON.parse(logValuesJson) as IWatchSetLogValues;
+      } catch (e) {
+        // A malformed payload must not block logging the set — fall back to the stored values.
+      }
+    }
+    return this.modifyStorage(storageJson, deviceId, (storage, effects): IEither<IStorage, string> => {
       let progress = storage.progress?.[0];
       if (!progress) {
         return { success: false, error: "No active workout" };
       }
-      if (progress.ui?.amrapModal) {
-        progress = { ...progress, ui: { ...progress.ui, amrapModal: undefined } };
+      if (progress.amrapModal) {
+        progress = { ...progress, amrapModal: undefined };
       }
-      const entry = progress.entries[entryIndex];
+      let entry = progress.entries[entryIndex];
       if (!entry) {
         return { success: false, error: "Entry not found" };
       }
@@ -728,12 +847,38 @@ class LiftosaurWatch {
       const mode: IProgressMode = isWarmup ? "warmup" : "workout";
       const setIndex = isWarmup ? globalSetIndex : globalSetIndex - warmupSetsCount;
 
+      // Crown edits on the watch are debounced, so a value dialed in right before the tap may not have
+      // been written yet. Those values ride along with the completion and are applied here, in the same
+      // mutation — otherwise the update script below runs against the target reps/weight (i.e. the top of
+      // a rep range) rather than what was actually done.
+      const setsKey = isWarmup ? "warmupSets" : "sets";
+      const uncommittedSet = entry[setsKey]?.[setIndex];
+      const { reps, repsLeft, weight } = logValues || {};
+      if (uncommittedSet != null && (reps != null || repsLeft != null || weight != null)) {
+        const unit =
+          uncommittedSet.completedWeight?.unit ??
+          uncommittedSet.weight?.unit ??
+          Equipment_getUnitOrDefaultForExerciseType(storage.settings, entry.exercise);
+        const newSets = [...entry[setsKey]];
+        newSets[setIndex] = {
+          ...uncommittedSet,
+          completedReps: reps ?? uncommittedSet.completedReps,
+          completedRepsLeft: repsLeft ?? uncommittedSet.completedRepsLeft,
+          completedWeight: weight != null ? { value: weight, unit } : uncommittedSet.completedWeight,
+        };
+        const newEntries = [...progress.entries];
+        entry = { ...entry, [setsKey]: newSets };
+        newEntries[entryIndex] = entry;
+        progress = { ...progress, entries: newEntries };
+      }
+
       const evaluatedProgram = getEvaluatedProgram(storage);
       const programExercise = evaluatedProgram
         ? Program_getProgramExercise(progress.day, evaluatedProgram, entry.programExerciseId)
         : undefined;
       lg("watch-complete-set");
       const newProgress = Progress_completeSetAction(
+        effects,
         storage.settings,
         storage.stats,
         progress,
@@ -755,6 +900,158 @@ class LiftosaurWatch {
         progress: [newProgress],
       };
       return { success: true, data: newStorage };
+    });
+  }
+
+  // Cheap read-only predicate the watch polls every tick before calling the (persisting + syncing)
+  // checkSetTimer mutation — mirrors the in-app Thunk_checkSetTimer gate so we don't write storage every second.
+  public static isSetTimerCheckDue(storageJson: string): string {
+    return this.getStorage<{ due: boolean }>(storageJson, (storage) => {
+      const progress = storage.progress?.[0];
+      if (!progress) {
+        return { success: true, data: { due: false } };
+      }
+      return { success: true, data: { due: Progress_isSetTimerCheckDue(progress, Date.now()) } };
+    });
+  }
+
+  // Polled by the watch (e.g. every second) to drive `auto` set timer transitions; no-op otherwise.
+  public static checkSetTimer(storageJson: string, deviceId: string): string {
+    return this.modifyStorage(storageJson, deviceId, (storage, effects): IEither<IStorage, string> => {
+      const progress = storage.progress?.[0];
+      if (!progress) {
+        return { success: false, error: "No active workout" };
+      }
+      const evaluatedProgram = getEvaluatedProgram(storage);
+      // Must include the countdown, like Thunk_checkSetTimer does: a watch that wakes after both the
+      // countdown and the work window elapsed settles both in one pass, and resolving the context from
+      // setTimer alone leaves programExercise undefined - the update script never runs.
+      const entryIndex =
+        progress.setTimer?.entryIndex ?? progress.setTimerGetReady?.entryIndex ?? progress.timerEntryIndex;
+      const entry = entryIndex != null ? progress.entries[entryIndex] : undefined;
+      const programExercise =
+        evaluatedProgram && entry
+          ? Program_getProgramExercise(progress.day, evaluatedProgram, entry.programExerciseId)
+          : undefined;
+      const newProgress = Progress_checkSetTimer(
+        effects,
+        storage.settings,
+        storage.stats,
+        progress,
+        storage.subscription,
+        programExercise,
+        evaluatedProgram?.states
+      );
+      return { success: true, data: { ...storage, progress: [newProgress] } };
+    });
+  }
+
+  // Returns the running set-timer clock for the watch's set-timer screen, or undefined when no timed set
+  // is active. Like the AMRAP modal, it reads progress.setTimer (which now syncs across devices).
+  public static getSetTimerModal(storageJson: string): string {
+    return this.getStorage<IWatchSetTimerModal | undefined>(storageJson, (storage) => {
+      const progress = storage.progress?.[0];
+      if (!progress) {
+        return { success: true, data: undefined };
+      }
+      const view = TimedSet_toView(progress, Progress_getActiveSetTimer(progress), storage.settings);
+      if (view == null) {
+        return { success: true, data: undefined };
+      }
+      const data: IWatchSetTimerModal = {
+        entryIndex: view.entryIndex,
+        setIndex: view.setIndex,
+        startedAt: view.startedAt,
+        phase: view.stage,
+        getReady: view.getReadySeconds,
+        setTimer: view.targetSeconds,
+        isOverflow: view.isOverflow,
+        isCompleted: view.isCompleted,
+        restTimer: view.restSeconds,
+        exerciseName: view.exerciseShortName,
+        imageUrl: view.imageUrl,
+        currentSet: view.currentSet,
+        totalSets: view.totalSets,
+        phaseId: view.phaseId,
+        side: view.side,
+        recordedThisSide: view.recordedThisSide,
+      };
+      return { success: true, data };
+    });
+  }
+
+  // Records a timed set from its running clock ("Stop & record" / "Log & keep timing"). Mirrors the in-app
+  // Thunk_recordSetTimer: stale-guards against a clock that already closed/moved, then defers all the
+  // completion/rest logic to Progress_completeSetAction. recordedSeconds is captured at tap time on the watch.
+  public static recordSetTimer(
+    storageJson: string,
+    deviceId: string,
+    entryIndex: number,
+    setIndex: number,
+    keepTiming: boolean,
+    recordedSeconds: number
+  ): string {
+    return this.modifyStorage(storageJson, deviceId, (storage, effects): IEither<IStorage, string> => {
+      const progress = storage.progress?.[0];
+      if (!progress) {
+        return { success: false, error: "No active workout" };
+      }
+      const stm = progress.setTimer;
+      if (stm == null || stm.entryIndex !== entryIndex || stm.setIndex !== setIndex) {
+        return { success: true, data: storage };
+      }
+      const evaluatedProgram = getEvaluatedProgram(storage);
+      const entry = progress.entries[entryIndex];
+      const programExercise =
+        evaluatedProgram && entry
+          ? Program_getProgramExercise(progress.day, evaluatedProgram, entry.programExerciseId)
+          : undefined;
+      lg("watch-record-set-timer");
+      const newProgress = Progress_completeSetAction(
+        effects,
+        storage.settings,
+        storage.stats,
+        progress,
+        {
+          type: "CompleteSetAction",
+          entryIndex,
+          setIndex,
+          mode: "workout",
+          programExercise,
+          otherStates: evaluatedProgram?.states,
+          forceUpdateEntryIndex: false,
+          isExternal: true,
+          isPlayground: false,
+          keepSetTimerRunning: keepTiming,
+          recordedSeconds,
+        },
+        storage.subscription
+      );
+      return { success: true, data: { ...storage, progress: [newProgress] } };
+    });
+  }
+
+  // Discard the set timer banner from the watch (no recording); starts deferred rest if already logged.
+  public static closeSetTimer(storageJson: string, deviceId: string): string {
+    return this.modifyStorage(storageJson, deviceId, (storage, effects): IEither<IStorage, string> => {
+      const progress = storage.progress?.[0];
+      if (!progress) {
+        return { success: false, error: "No active workout" };
+      }
+      const newProgress = Progress_closeTimedSet(effects, progress, storage.settings, storage.subscription);
+      return { success: true, data: { ...storage, progress: [newProgress] } };
+    });
+  }
+
+  public static startSetTimerWork(storageJson: string, deviceId: string): string {
+    lg("watch-start-set-timer-work");
+    return this.modifyStorage(storageJson, deviceId, (storage): IEither<IStorage, string> => {
+      const progress = storage.progress?.[0];
+      if (!progress) {
+        return { success: false, error: "No active workout" };
+      }
+      const newProgress = Progress_startSetTimerWork(progress, Date.now());
+      return { success: true, data: { ...storage, progress: [newProgress] } };
     });
   }
 
@@ -845,6 +1142,54 @@ class LiftosaurWatch {
     });
   }
 
+  // Edit or clear the recorded set-timer duration for a set (mirrors the in-app NavModalSetTimerEdit).
+  // A negative `seconds` clears it.
+  public static updateCompletedSetTimer(
+    storageJson: string,
+    deviceId: string,
+    entryIndex: number,
+    globalSetIndex: number,
+    seconds: number,
+    secondsLeft?: number
+  ): string {
+    lg("watch-edit-set-timer");
+    return this.modifySet(storageJson, deviceId, entryIndex, globalSetIndex, (set) => {
+      if (seconds < 0) {
+        // Clearing on the watch wipes the whole logged result (time + reps/weight/rpe), not just the time,
+        // so the set reads as un-recorded.
+        return {
+          ...set,
+          completedSetTimer: undefined,
+          completedSetTimerLeft: undefined,
+          completedReps: undefined,
+          completedRepsLeft: undefined,
+          completedRpe: undefined,
+          completedWeight: undefined,
+          isCompleted: false,
+        };
+      }
+      const withRight = TimedSet_withRecorded(set, "bilateral", seconds);
+      return secondsLeft != null ? TimedSet_withRecorded(withRight, "left", secondsLeft) : withRight;
+    });
+  }
+
+  // The shown exercise, synced so the phone follows the watch (and vice versa). No-op when unchanged so a
+  // cursor move that merely reflects an incoming sync doesn't re-broadcast.
+  public static setCurrentEntryIndex(storageJson: string, deviceId: string, entryIndex: number): string {
+    return this.modifyStorage(storageJson, deviceId, (storage) => {
+      const progress = storage.progress?.[0];
+      if (!progress) {
+        return { success: false, error: "No active workout" };
+      }
+      if ((progress.currentEntryIndex ?? 0) === entryIndex) {
+        return { success: true, data: storage };
+      }
+      const newProgress: IHistoryRecord = { ...progress, currentEntryIndex: entryIndex };
+      const newStorage: IStorage = { ...storage, progress: [newProgress] };
+      return { success: true, data: newStorage };
+    });
+  }
+
   public static getNextEntryAndSetIndex(storageJson: string, entryIndex: number, setIndex: number): string {
     return this.getStorage<{ entryIndex: number; setIndex: number } | undefined>(storageJson, (storage) => {
       const progress = storage.progress?.[0];
@@ -889,7 +1234,7 @@ class LiftosaurWatch {
     w = currentWeight;
     for (let i = 0; i < countDown; i++) {
       const prevW = Weight_decrement(w, settings, exerciseType);
-      if (prevW.value === w.value || prevW.value <= 0) {
+      if (prevW.value === w.value) {
         break;
       }
       weightsDown.unshift(prevW.value);
@@ -944,7 +1289,7 @@ class LiftosaurWatch {
         return { success: true, data: undefined };
       }
 
-      const modalData = progress.ui?.amrapModal;
+      const modalData = progress.amrapModal;
       if (!modalData) {
         return { success: true, data: undefined };
       }
@@ -1030,13 +1375,13 @@ class LiftosaurWatch {
     completedRpe?: number,
     userPromptedVarsJson?: string
   ): string {
-    return this.modifyStorage(storageJson, deviceId, (storage) => {
+    return this.modifyStorage(storageJson, deviceId, (storage, effects) => {
       const progress = storage.progress?.[0];
       if (!progress) {
         return { success: false, error: "No active workout" };
       }
 
-      const modalData = progress.ui?.amrapModal;
+      const modalData = progress.amrapModal;
       if (!modalData) {
         return { success: false, error: "No amrap modal data" };
       }
@@ -1078,6 +1423,7 @@ class LiftosaurWatch {
 
       // Use Progress.changeAmrapAction which handles all the logic
       const newProgress = Progress_changeAmrapAction(
+        effects,
         settings,
         storage.stats,
         progress,
@@ -1130,7 +1476,7 @@ class LiftosaurWatch {
   }
 
   public static adjustRestTimer(storageJson: string, deviceId: string, adjustment: number): string {
-    return this.modifyStorage(storageJson, deviceId, (storage) => {
+    return this.modifyStorage(storageJson, deviceId, (storage, effects) => {
       const progress = storage.progress?.[0];
       if (!progress) {
         return { success: false, error: "No active workout" };
@@ -1148,6 +1494,7 @@ class LiftosaurWatch {
       lg("watch-adjust-rest-timer");
       const newTimer = progress.timer + adjustment;
       const newProgress = Progress_updateTimer(
+        effects,
         progress,
         program,
         newTimer,
@@ -1220,13 +1567,14 @@ class LiftosaurWatch {
   }
 
   public static resumeWorkout(storageJson: string, deviceId: string): string {
-    return this.modifyStorage(storageJson, deviceId, (storage) => {
+    return this.modifyStorage(storageJson, deviceId, (storage, effects) => {
       const progress = storage.progress?.[0];
       if (!progress) {
         return { success: false, error: "No active workout" };
       }
 
       const newIntervals = History_resumeWorkout(
+        effects,
         progress,
         false,
         undefined,
@@ -1316,7 +1664,7 @@ class LiftosaurWatch {
 
       // Calculate stats using History helpers
       const timeMs = History_workoutTime(record);
-      const volume = History_totalRecordWeight(record, settings.units);
+      const volume = History_totalRecordWeight(record, settings);
       const totalSets = History_totalRecordSets(record);
       const totalReps = History_totalRecordReps(record);
 
@@ -1363,29 +1711,10 @@ class LiftosaurWatch {
     });
   }
 
+  // WorkoutManager.swift still calls this and ignores the result. The finishWorkout message it used to
+  // post had no handler in WatchMessageHandler.swift.
   public static finishWorkoutContinue(storageJson: string): string {
-    return this.getStorage<{ sent: boolean }>(storageJson, (storage) => {
-      const history = storage.history;
-      if (history.length === 0) {
-        return { success: true, data: { sent: false } };
-      }
-
-      const record = history[0];
-      const settings = storage.settings;
-
-      const healthSync = !!settings.appleHealthSyncWorkout;
-      const calories = History_calories(record);
-      const intervals = record.intervals || [[record.startTime, record.endTime || Date.now()]];
-
-      SendMessage_toIos({
-        type: "finishWorkout",
-        healthSync: healthSync ? "true" : "false",
-        calories: `${calories}`,
-        intervals: JSON.stringify(intervals),
-      });
-
-      return { success: true, data: { sent: true } };
-    });
+    return this.getStorage<{ sent: boolean }>(storageJson, () => ({ success: true, data: { sent: false } }));
   }
 
   // Called when storage is updated from external source (phone sync, server)
@@ -1424,6 +1753,31 @@ class LiftosaurWatch {
       return JSON.stringify({ success: true });
     } catch (e) {
       return JSON.stringify({ success: false, error: String(e) });
+    }
+  }
+
+  // Deliberately bypasses parseStorageSync: this is a structural transform that must not touch
+  // cachedStorage, or the next mutation would run against a storage with truncated history.
+  public static filterStorageForPhone(storageJson: string, maxJsonLength: number, maxRecords: number): string {
+    try {
+      const storage = JSON.parse(storageJson) as IStorage;
+      return JSON.stringify(WatchStorageFilter_filterForPhone(storage, maxJsonLength, maxRecords));
+    } catch (e) {
+      return storageJson;
+    }
+  }
+
+  // Must not run through modifyStorage: Storage_updateVersions would write a deletion timestamp for
+  // every dropped record, and the phone and server both honour those. Cache-neutral because the
+  // caller prunes two storages, and seeding here would leave the cache holding whichever came last.
+  public static pruneHistory(storageJson: string, confirmedIdsJson: string): string {
+    try {
+      const storage = JSON.parse(storageJson) as IStorage;
+      const confirmedIds = new Set(JSON.parse(confirmedIdsJson) as string[]);
+      const pruned = WatchHistoryPrune_prune(storage, confirmedIds);
+      return pruned === storage ? storageJson : JSON.stringify(pruned);
+    } catch (e) {
+      return storageJson;
     }
   }
 }

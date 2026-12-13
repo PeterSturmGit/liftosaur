@@ -1,26 +1,29 @@
-import { JSX, Fragment, memo, ReactNode } from "react";
+import { JSX, memo } from "react";
 import { View, Pressable } from "react-native";
 import { PerfTracker_recordEvent, PerfTracker_getSessionId } from "../../utils/perfTracker";
 import { PerfEnabled_tier2 } from "../../utils/perfEnabled";
 import { PerfProfiler } from "../../utils/perfProfiler";
 import { Text } from "../primitives/text";
+import { FastText } from "../primitives/fastText";
+import { StyledText, StyledText_cls } from "../../utils/styledText";
+import { useRem } from "../../utils/useRem";
 import { IPlannerProgramExercise, IPlannerState } from "../../pages/planner/models/types";
 import { ILensDispatch } from "../../utils/useLensReducer";
 import { ISettings } from "../../types";
-import { IconHandle } from "../icons/iconHandle";
 import { SetNumber } from "./editProgramSets";
 import { IconArrowRight } from "../icons/iconArrowRight";
 import { IconArrowDown2 } from "../icons/iconArrowDown2";
 import { ExerciseImage } from "../exerciseImage";
-import { equipmentName, IExercise, Exercise_findByName } from "../../models/exercise";
+import { equipmentName, IExercise, Exercise_findByName, Exercise_get, Exercise_fullName } from "../../models/exercise";
 import { IconEdit2 } from "../icons/iconEdit2";
 import { lb } from "lens-shmens";
 import {
   PlannerProgramExercise_repeatToRangeStr,
   PlannerProgramExercise_warmups,
-  PlannerProgramExercise_defaultWarmups,
   PlannerProgramExercise_warmupSetsToDisplaySets,
+  PlannerProgramExercise_currentExerciseVariationIndex,
 } from "../../pages/planner/models/plannerProgramExercise";
+import { ExerciseWarmupDefaults_displaySets } from "../../models/exerciseWarmupDefaults";
 import { HistoryRecordSet } from "../historyRecordSets";
 import { IconDuplicate2 } from "../icons/iconDuplicate2";
 import { IconTrash } from "../icons/iconTrash";
@@ -75,7 +78,7 @@ interface IEditProgramUiExerciseViewProps {
   programId: string;
   dispatch: IDispatch;
   plannerDispatch: ILensDispatch<IPlannerState>;
-  dragHandle?: (children: ReactNode) => JSX.Element;
+  showNumber?: boolean;
 }
 
 export const EditProgramUiExerciseView = memo(function EditProgramUiExerciseView(
@@ -96,39 +99,31 @@ export const EditProgramUiExerciseView = memo(function EditProgramUiExerciseView
         className="my-1 overflow-hidden border bg-background-cardpurple rounded-xl border-border-cardpurple"
       >
         <View className="flex-row items-center">
-          {props.dragHandle ? (
-            <>
-              {props.dragHandle(
-                <View className="p-2">
-                  <IconHandle />
-                </View>
-              )}
-              <View className="mr-2">
-                <SetNumber size="sm" setIndex={props.exerciseIndex} />
-              </View>
-            </>
+          {props.showNumber ? (
+            <View className="mx-2">
+              <SetNumber size="sm" setIndex={props.exerciseIndex} />
+            </View>
           ) : (
-            <View className="w-16" />
+            <View className="w-scaled-9" />
           )}
           <View
             className="flex-row items-center flex-1"
             data-testid="planner-ui-exercise-name"
             testID="planner-ui-exercise-name"
           >
-            <View className="flex-1">
-              <Text className="text-base font-bold">
-                {props.plannerExercise.label ? `${props.plannerExercise.label}: ` : ""}
-                {props.plannerExercise.name}
-                {props.plannerExercise.equipment != null &&
-                  props.plannerExercise.equipment !== exercise?.defaultEquipment && (
-                    <Text className="text-base font-bold">, {equipmentName(props.plannerExercise.equipment)}</Text>
-                  )}
-                {orderAndRepeat ? (
-                  <Text className="text-sm font-normal text-text-primary"> [{orderAndRepeat}]</Text>
-                ) : (
-                  ""
-                )}
-              </Text>
+            <View className="flex-1 leading-tight">
+              <ExerciseNameLine
+                label={props.plannerExercise.label}
+                name={props.plannerExercise.name}
+                equipment={
+                  props.plannerExercise.equipment != null &&
+                  props.plannerExercise.equipment !== exercise?.defaultEquipment
+                    ? equipmentName(props.plannerExercise.equipment)
+                    : undefined
+                }
+                orderAndRepeat={orderAndRepeat || undefined}
+              />
+              <ExerciseVariationsLine plannerExercise={props.plannerExercise} settings={props.settings} />
             </View>
             {props.plannerExercise.notused && (
               <View className="px-1 ml-3 rounded bg-background-darkgray">
@@ -199,7 +194,7 @@ export const EditProgramUiExerciseView = memo(function EditProgramUiExerciseView
           </View>
           <View className="py-4 border-l bg-background-default border-border-cardpurple">
             <Pressable
-              className="items-center w-10 px-2 nm-edit-exercise-expand-collapse"
+              className="items-center w-scaled-10 px-2 nm-edit-exercise-expand-collapse"
               onPress={() => {
                 props.plannerDispatch(
                   lb<IPlannerState>()
@@ -264,7 +259,7 @@ export const EditProgramUiExerciseContentView = memo(function EditProgramUiExerc
   const exerciseType = exercise != null ? { id: exercise.id, equipment: props.plannerExercise.equipment } : undefined;
   const warmupSets =
     PlannerProgramExercise_warmups(plannerExercise) ||
-    (exercise != null ? PlannerProgramExercise_defaultWarmups(exercise, props.settings) : []);
+    (exerciseType != null ? ExerciseWarmupDefaults_displaySets(exerciseType, props.settings) : []);
   const displayWarmupSets = PlannerProgramExercise_warmupSetsToDisplaySets(warmupSets);
   const reusingSets = plannerExercise.reuse?.fullName;
   const lbProgram = lb<IPlannerState>().p("current").p("program").pi("planner");
@@ -286,7 +281,12 @@ export const EditProgramUiExerciseContentView = memo(function EditProgramUiExerc
             {exerciseType ? (
               <View className="p-1">
                 <View className="p-1 m-1 rounded-lg bg-background-image">
-                  <ExerciseImage settings={props.settings} className="w-10" exerciseType={exerciseType} size="small" />
+                  <ExerciseImage
+                    settings={props.settings}
+                    className="w-scaled-10"
+                    exerciseType={exerciseType}
+                    size="small"
+                  />
                 </View>
               </View>
             ) : (
@@ -323,23 +323,7 @@ export const EditProgramUiExerciseContentView = memo(function EditProgramUiExerc
           </View>
           {supersetGroup && (
             <View className="px-3 pb-2">
-              <Text className="text-xs">
-                Superset Group: <Text className="text-xs font-bold">{supersetGroup}</Text>
-                {supersetExercises.length > 0 && (
-                  <Text className="text-xs text-text-secondary">
-                    <Text className="text-xs text-text-secondary"> (</Text>
-                    {supersetExercises.map((ex, i) => {
-                      return (
-                        <Fragment key={i}>
-                          {i > 0 ? ", " : ""}
-                          <Text className="text-xs font-bold text-text-secondary">{ex.name}</Text>
-                        </Fragment>
-                      );
-                    })}
-                    <Text className="text-xs text-text-secondary">)</Text>
-                  </Text>
-                )}
-              </Text>
+              <SupersetLine group={supersetGroup} exerciseNames={supersetExercises.map((ex) => ex.name)} />
             </View>
           )}
           <View className="px-3 pb-2">
@@ -362,16 +346,6 @@ export const EditProgramUiExerciseContentView = memo(function EditProgramUiExerc
               data-testid="edit-exercise"
               testID="edit-exercise"
               onPress={() => {
-                props.plannerDispatch(
-                  lb<IPlannerState>()
-                    .p("ui")
-                    .p("focusedDay")
-                    .record({
-                      ...props.plannerExercise.dayData,
-                      key: props.plannerExercise.key,
-                    }),
-                  "Focus on exercise day"
-                );
                 props.dispatch(
                   Thunk_pushToEditProgramExercise(props.plannerExercise.key, props.plannerExercise.dayData)
                 );
@@ -428,3 +402,78 @@ export const EditProgramUiExerciseContentView = memo(function EditProgramUiExerc
     </View>
   );
 });
+
+function ExerciseNameLine(props: {
+  label?: string;
+  name: string;
+  equipment?: string;
+  orderAndRepeat?: string;
+}): JSX.Element {
+  const cls = StyledText_cls(useRem());
+  const builder = new StyledText();
+  if (props.label) {
+    builder.add(`${props.label}: `);
+  }
+  builder.add(props.name);
+  if (props.equipment) {
+    builder.add(`, ${props.equipment}`);
+  }
+  if (props.orderAndRepeat) {
+    builder.add(` [${props.orderAndRepeat}]`, cls("text-sm font-normal"));
+  }
+  const built = builder.build();
+  return <FastText text={built.text} fragments={built.fragments} {...cls("text-base font-bold text-text-primary")} />;
+}
+
+function ExerciseVariationsLine(props: {
+  plannerExercise: IPlannerProgramExercise;
+  settings: ISettings;
+}): JSX.Element | null {
+  const variations = props.plannerExercise.exerciseVariations ?? [];
+  const cls = StyledText_cls(useRem());
+  if (variations.length <= 1) {
+    return null;
+  }
+  const currentIndex = PlannerProgramExercise_currentExerciseVariationIndex(props.plannerExercise);
+  const otherNames = variations
+    .filter((_, i) => i !== currentIndex)
+    .map((v) =>
+      v.exerciseType
+        ? Exercise_fullName(Exercise_get(v.exerciseType, props.settings.exercises), props.settings)
+        : v.name
+    );
+  const builder = new StyledText();
+  builder.add("Variations: ");
+  otherNames.forEach((name, i) => {
+    builder.add(i > 0 ? ", " : "");
+    builder.add(name, cls("font-semibold"));
+  });
+  const built = builder.build();
+  return (
+    <FastText
+      data-testid="exercise-variations-summary"
+      testID="exercise-variations-summary"
+      text={built.text}
+      fragments={built.fragments}
+      {...cls("text-xs text-text-secondary")}
+    />
+  );
+}
+
+function SupersetLine(props: { group: string; exerciseNames: string[] }): JSX.Element {
+  const cls = StyledText_cls(useRem());
+  const secondary = cls("text-text-secondary");
+  const builder = new StyledText();
+  builder.add("Superset Group: ");
+  builder.add(props.group, cls("font-bold"));
+  if (props.exerciseNames.length > 0) {
+    builder.add(" (", secondary);
+    props.exerciseNames.forEach((name, i) => {
+      builder.add(i > 0 ? ", " : "", secondary);
+      builder.add(name, cls("font-bold text-text-secondary"));
+    });
+    builder.add(")", secondary);
+  }
+  const built = builder.build();
+  return <FastText text={built.text} fragments={built.fragments} {...cls("text-xs text-text-primary")} />;
+}

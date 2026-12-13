@@ -1,48 +1,29 @@
-import { SendMessage_toAndroid, SendMessage_toIos } from "./sendMessage";
+import { INativeTimerStartParams, INotificationPermission, ITimerBridge } from "./timerBridge";
 
-export type INativeTimerStartParams = {
-  duration: number;
-  title: string;
-  subtitleHeader: string;
-  subtitle: string;
-  bodyHeader: string;
-  body: string;
-  volume: number;
-  vibration: boolean;
-  ignoreDoNotDisturb: boolean;
-};
+export type { INativeTimerStartParams } from "./timerBridge";
 
-export function NativeTimerBridge_startTimer(params: INativeTimerStartParams): void {
-  const obj = {
-    type: "startTimer",
-    duration: params.duration.toString(),
-    title: params.title,
-    subtitleHeader: params.subtitleHeader,
-    subtitle: params.subtitle,
-    bodyHeader: params.bodyHeader,
-    body: params.body,
-    ignoreDoNotDisturb: params.ignoreDoNotDisturb ? "true" : "false",
-    vibration: params.vibration ? "true" : "false",
-    volume: params.volume.toString(),
-  };
-  SendMessage_toIos(obj);
-  SendMessage_toAndroid(obj);
-}
+export class TimerBridge implements ITimerBridge {
+  public async getNotificationPermission(): Promise<INotificationPermission> {
+    return "unavailable";
+  }
 
-export function NativeTimerBridge_stopTimer(): void {
-  SendMessage_toIos({ type: "stopTimer" });
-  SendMessage_toAndroid({ type: "stopTimer" });
-}
+  public async requestNotificationPermission(): Promise<INotificationPermission> {
+    return "unavailable";
+  }
 
-export function NativeTimerBridge_playSound(volume: number, vibration: boolean): boolean {
-  return (
-    SendMessage_toIos({ type: "playSound", volume: `${volume}`, vibration: vibration ? "true" : "false" }) ||
-    SendMessage_toAndroid({ type: "playSound", volume: `${volume}`, vibration: vibration ? "true" : "false" })
-  );
-}
+  public startTimer(_params: INativeTimerStartParams): void {}
 
-export function NativeTimerBridge_subscribeOnScheduled(_handler: () => void): () => void {
-  // Web/WebView path: app.tsx already listens for window.postMessage({type:"timerScheduled"})
-  // and sets nativeNotificationScheduled. This subscription is a no-op for symmetry with .native.
-  return () => {};
+  public stopTimer(): void {}
+
+  public playSound(_volume: number, _vibration: boolean, _sound: string): boolean {
+    return false;
+  }
+
+  public subscribeOnScheduled(_handler: () => void): () => void {
+    return () => {};
+  }
+
+  public scheduleReminder(_duration: number, _title: string, _body: string): void {}
+
+  public cancelReminder(): void {}
 }

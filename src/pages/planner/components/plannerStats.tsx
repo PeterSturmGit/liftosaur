@@ -1,33 +1,38 @@
-import { JSX, useState } from "react";
+import { JSX, useLayoutEffect, useRef, useState } from "react";
 import { Platform, View } from "react-native";
 import { Text } from "../../../components/primitives/text";
-import { IPlannerState, IPlannerUiFocusedExercise, ISetResults, ISetSplit } from "../models/types";
-import { ObjectUtils_keys } from "../../../utils/object";
+import { ISetResults, ISetSplit } from "../models/types";
+import { MuscleGroupOrder_sections } from "../../../models/muscleGroupOrder";
 import { PlannerWeekMuscles } from "./plannerWeekMuscles";
-import { IExerciseKind } from "../../../models/exercise";
-import { ILensDispatch } from "../../../utils/useLensReducer";
 import { LinkButton } from "../../../components/linkButton";
-import { lb } from "lens-shmens";
+import { Pressable } from "../../../components/primitives/pressable";
+import { IconMuscleSettings } from "../../../components/icons/iconMuscleSettings";
+import { Tailwind_semantic } from "../../../utils/tailwindConfig";
 import { IScreenMuscle, ISettings } from "../../../types";
 import { n } from "../../../utils/math";
 import { Muscle_getMuscleGroupName } from "../../../models/muscle";
 import { getNavigationService } from "../../../navigation/navUtils";
 import { CollectionUtils_sort } from "../../../utils/collection";
-import { SendMessage_isIosOrAndroid } from "../../../utils/sendMessage";
+import { TooltipPlacement_place } from "../../../utils/tooltipPlacement";
+import {
+  MuscleRangeDisplay_frequencyColor,
+  MuscleRangeDisplay_pctColor,
+  MuscleRangeDisplay_status,
+} from "../../../models/muscleRangeDisplay";
+import { IMusclePoints } from "../../../models/ungroupedMuscles";
 
 interface IPlannerWeekStatsProps {
   setResults: ISetResults;
+  ungroupedMuscleSets: IMusclePoints;
   colorize: boolean;
   frequency: boolean;
   settings: ISettings;
-  dispatch: ILensDispatch<IPlannerState>;
   onEditSettings?: () => void;
-  focusedExercise?: IPlannerUiFocusedExercise;
+  editSettingsLabel?: string;
 }
 
 export function PlannerStats(props: IPlannerWeekStatsProps): JSX.Element {
-  const { setResults, settings, frequency, dispatch, focusedExercise, onEditSettings } = props;
-  const showLink = !frequency;
+  const { setResults, settings, frequency, onEditSettings } = props;
   return (
     <View className="mb-2" data-testid="planner-stats" testID="planner-stats">
       <Text className="text-sm">
@@ -37,7 +42,9 @@ export function PlannerStats(props: IPlannerWeekStatsProps): JSX.Element {
         <Text className="text-sm text-text-secondary">Strength Sets: </Text>
         <Text
           className={`text-sm ${
-            props.colorize ? colorPctValue(setResults.total, setResults.strength, settings.planner.strengthSetsPct) : ""
+            props.colorize
+              ? MuscleRangeDisplay_pctColor(setResults.total, setResults.strength, settings.planner.strengthSetsPct)
+              : ""
           }`}
         >
           {setResults.strength}
@@ -49,7 +56,11 @@ export function PlannerStats(props: IPlannerWeekStatsProps): JSX.Element {
         <Text
           className={`text-sm ${
             props.colorize
-              ? colorPctValue(setResults.total, setResults.hypertrophy, settings.planner.hypertrophySetsPct)
+              ? MuscleRangeDisplay_pctColor(
+                  setResults.total,
+                  setResults.hypertrophy,
+                  settings.planner.hypertrophySetsPct
+                )
               : ""
           }`}
         >
@@ -58,7 +69,7 @@ export function PlannerStats(props: IPlannerWeekStatsProps): JSX.Element {
         </Text>
       </Text>
       <Text className="text-sm">
-        {labelSet("Upper Sets", showLink, ["upper"], [], dispatch, focusedExercise)}{" "}
+        <StatLabel label="Upper Sets" />{" "}
         <PlannerSetSplit
           split={setResults.upper}
           settings={settings}
@@ -67,7 +78,7 @@ export function PlannerStats(props: IPlannerWeekStatsProps): JSX.Element {
         />
       </Text>
       <Text className="text-sm">
-        {labelSet("Lower Sets", showLink, ["lower"], [], dispatch, focusedExercise)}{" "}
+        <StatLabel label="Lower Sets" />{" "}
         <PlannerSetSplit
           split={setResults.lower}
           settings={settings}
@@ -76,7 +87,7 @@ export function PlannerStats(props: IPlannerWeekStatsProps): JSX.Element {
         />
       </Text>
       <Text className="text-sm">
-        {labelSet("Core Sets", showLink, ["core"], [], dispatch, focusedExercise)}{" "}
+        <StatLabel label="Core Sets" />{" "}
         <PlannerSetSplit
           split={setResults.core}
           settings={settings}
@@ -85,7 +96,7 @@ export function PlannerStats(props: IPlannerWeekStatsProps): JSX.Element {
         />
       </Text>
       <Text className="text-sm">
-        {labelSet("Push Sets", showLink, ["push"], [], dispatch, focusedExercise)}{" "}
+        <StatLabel label="Push Sets" />{" "}
         <PlannerSetSplit
           split={setResults.push}
           settings={settings}
@@ -94,7 +105,7 @@ export function PlannerStats(props: IPlannerWeekStatsProps): JSX.Element {
         />
       </Text>
       <Text className="text-sm">
-        {labelSet("Pull Sets", showLink, ["pull"], [], dispatch, focusedExercise)}{" "}
+        <StatLabel label="Pull Sets" />{" "}
         <PlannerSetSplit
           split={setResults.pull}
           settings={settings}
@@ -103,7 +114,7 @@ export function PlannerStats(props: IPlannerWeekStatsProps): JSX.Element {
         />
       </Text>
       <Text className="mb-4 text-sm">
-        {labelSet("Legs Sets", showLink, ["legs"], [], dispatch, focusedExercise)}{" "}
+        <StatLabel label="Legs Sets" />{" "}
         <PlannerSetSplit
           split={setResults.legs}
           settings={settings}
@@ -113,72 +124,54 @@ export function PlannerStats(props: IPlannerWeekStatsProps): JSX.Element {
       </Text>
 
       <View className="w-32 mb-2">
-        <PlannerWeekMuscles settings={props.settings} data={setResults.muscleGroup} />
+        <PlannerWeekMuscles
+          settings={props.settings}
+          data={setResults.muscleGroup}
+          ungroupedMuscleSets={props.ungroupedMuscleSets}
+        />
       </View>
 
       {onEditSettings && (
         <View className="py-2">
-          <LinkButton name="planner-stats-edit-settings" className="text-xs" onClick={() => onEditSettings()}>
-            Edit Weekly Muscle Range Settings
-          </LinkButton>
+          {props.editSettingsLabel != null ? (
+            <Pressable
+              className="flex-row items-center gap-2 nm-planner-stats-edit-settings"
+              testID="planner-stats-edit-settings"
+              onPress={() => onEditSettings()}
+            >
+              <IconMuscleSettings color={Tailwind_semantic().text.link} />
+              <Text className="text-sm font-semibold text-text-link">{props.editSettingsLabel}</Text>
+            </Pressable>
+          ) : (
+            <LinkButton name="planner-stats-edit-settings" className="text-xs" onClick={() => onEditSettings()}>
+              Edit Weekly Muscle Range Settings
+            </LinkButton>
+          )}
         </View>
       )}
 
-      {ObjectUtils_keys(setResults.muscleGroup).map((muscleGroup) => {
-        return (
-          <Text key={muscleGroup} className="text-sm">
-            {labelSet(
-              Muscle_getMuscleGroupName(muscleGroup, props.settings),
-              showLink,
-              [],
-              [muscleGroup],
-              dispatch,
-              focusedExercise
-            )}{" "}
-            <PlannerSetSplit
-              split={setResults.muscleGroup[muscleGroup]}
-              settings={settings}
-              shouldIncludeFrequency={frequency}
-              muscle={props.colorize ? muscleGroup : undefined}
-              textSize="text-sm"
-            />
-          </Text>
-        );
-      })}
+      {MuscleGroupOrder_sections(setResults.muscleGroup, settings).map((rows, index) => (
+        <View key={rows[0].muscleGroup} className={index > 0 ? "mt-2" : ""}>
+          {rows.map(({ muscleGroup, split }) => (
+            <Text key={muscleGroup} className="text-sm">
+              <StatLabel label={Muscle_getMuscleGroupName(muscleGroup, props.settings)} />{" "}
+              <PlannerSetSplit
+                split={split}
+                settings={settings}
+                shouldIncludeFrequency={frequency}
+                muscle={props.colorize ? muscleGroup : undefined}
+                textSize="text-sm"
+              />
+            </Text>
+          ))}
+        </View>
+      ))}
     </View>
   );
 }
 
-export function labelSet(
-  label: string,
-  showLink: boolean,
-  types: IExerciseKind[],
-  muscleGroups: IScreenMuscle[],
-  dispatch: ILensDispatch<IPlannerState>,
-  focusedExercise?: IPlannerUiFocusedExercise
-): JSX.Element {
-  if (showLink && focusedExercise) {
-    return (
-      <LinkButton
-        name={`planner-stats-${label}`}
-        className="text-sm font-normal"
-        onClick={() => {
-          dispatch(
-            lb<IPlannerState>().p("ui").p("modalExercise").record({
-              focusedExercise,
-              types,
-              muscleGroups,
-            }),
-            "Open exercise modal"
-          );
-        }}
-      >
-        {label}:
-      </LinkButton>
-    );
-  } else {
-    return <Text className="text-sm text-text-secondary">{label}:</Text>;
-  }
+function StatLabel(props: { label: string }): JSX.Element {
+  return <Text className="text-sm text-text-secondary">{props.label}:</Text>;
 }
 
 export function PlannerSetSplit(props: {
@@ -189,25 +182,16 @@ export function PlannerSetSplit(props: {
   textSize?: string;
 }): JSX.Element {
   const { split, settings, shouldIncludeFrequency, muscle } = props;
-  const isDesktopWeb = Platform.OS === "web" && !SendMessage_isIosOrAndroid();
-  const [showTooltip, setShowTooltip] = useState(false);
+  const isDesktopWeb = Platform.OS === "web";
+  const [tooltipAnchor, setTooltipAnchor] = useState<DOMRect | undefined>(undefined);
   const total = split.strength + split.hypertrophy;
   const frequency = Object.keys(split.frequency).length;
-  const setColor = muscle
-    ? colorRangeValue(
-        total,
-        settings.planner.weeklyRangeSets[muscle]?.[0] ?? 0,
-        settings.planner.weeklyRangeSets[muscle]?.[1] ?? 0
-      )
-    : "";
-  const setDirection = muscle
-    ? directionValue(
-        total,
-        settings.planner.weeklyRangeSets[muscle]?.[0] ?? 0,
-        settings.planner.weeklyRangeSets[muscle]?.[1] ?? 0
-      )
-    : "";
-  const frequencyColor = muscle ? colorThresholdValue(frequency, settings.planner.weeklyFrequency[muscle] ?? 0) : "";
+  const range = muscle ? settings.planner.weeklyRangeSets[muscle] : undefined;
+  const { colorClass: setColor, direction: setDirection } = MuscleRangeDisplay_status(total, range);
+  const frequencyColor = MuscleRangeDisplay_frequencyColor(
+    frequency,
+    muscle && range ? settings.planner.weeklyFrequency[muscle] : undefined
+  );
 
   const handlePress =
     !isDesktopWeb && split.exercises.length > 0
@@ -247,13 +231,15 @@ export function PlannerSetSplit(props: {
     return (
       <Text className={textSize}>
         <span
-          className="relative"
-          onMouseEnter={() => hasExercises && setShowTooltip(true)}
-          onMouseLeave={() => setShowTooltip(false)}
-          onClick={() => hasExercises && setShowTooltip((v) => !v)}
+          onMouseEnter={(e) => hasExercises && setTooltipAnchor(e.currentTarget.getBoundingClientRect())}
+          onMouseLeave={() => setTooltipAnchor(undefined)}
+          onClick={(e) => {
+            const rect = e.currentTarget.getBoundingClientRect();
+            setTooltipAnchor((anchor) => (anchor == null && hasExercises ? rect : undefined));
+          }}
         >
           {totalNode}
-          {showTooltip && hasExercises && <PlannerStatsTooltip split={split} />}
+          {tooltipAnchor != null && hasExercises && <PlannerStatsTooltip split={split} anchor={tooltipAnchor} />}
         </span>
         {trailingNode}
       </Text>
@@ -268,7 +254,22 @@ export function PlannerSetSplit(props: {
   );
 }
 
-function PlannerStatsTooltip(props: { split: ISetSplit }): JSX.Element | null {
+function PlannerStatsTooltip(props: { split: ISetSplit; anchor: DOMRect }): JSX.Element | null {
+  const ref = useRef<HTMLDivElement>(null);
+  const [position, setPosition] = useState<{ left: number; top: number } | undefined>(undefined);
+  const { anchor } = props;
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (el != null) {
+      const size = { width: el.offsetWidth, height: el.offsetHeight };
+      setPosition(
+        TooltipPlacement_place(anchor, size, {
+          width: document.documentElement.clientWidth,
+          height: document.documentElement.clientHeight,
+        })
+      );
+    }
+  }, [anchor]);
   const exercises = CollectionUtils_sort(props.split.exercises, (a, b) => {
     if ((a.isSynergist && b.isSynergist) || (!a.isSynergist && !b.isSynergist)) {
       return a.exerciseName.localeCompare(b.exerciseName);
@@ -283,7 +284,15 @@ function PlannerStatsTooltip(props: { split: ISetSplit }): JSX.Element | null {
   }
 
   return (
-    <div className="absolute z-10 px-3 py-2 text-xs border bg-background-default border-border-neutral rounded-xl text-text-primary planner-stats-tooltip">
+    <div
+      ref={ref}
+      className="fixed z-50 px-3 py-2 text-xs border bg-background-default border-border-neutral rounded-xl text-text-primary"
+      style={{
+        left: position?.left ?? 0,
+        top: position?.top ?? 0,
+        visibility: position == null ? "hidden" : "visible",
+      }}
+    >
       <ul style={{ minWidth: "14rem" }}>
         {exercises.map((exercise) => {
           const totalSets = exercise.strengthSets + exercise.hypertrophySets;
@@ -299,45 +308,4 @@ function PlannerStatsTooltip(props: { split: ISetSplit }): JSX.Element | null {
       </ul>
     </div>
   );
-}
-
-export function colorPctValue(total: number, num: number, target: number): string {
-  const strengthPct = total > 0 ? Math.round((num * 100) / total) : 0;
-  if (strengthPct >= target) {
-    return "text-text-success";
-  } else if (strengthPct >= target - 10) {
-    return "text-icon-yellow";
-  } else {
-    return "text-text-error";
-  }
-}
-
-export function colorRangeValue(value: number, min: number, max: number): string {
-  if (value >= min && value <= max) {
-    return "text-text-success";
-  } else if (value >= min * 0.7 && value <= max * 1.3) {
-    return "text-icon-yellow";
-  } else {
-    return "text-text-error";
-  }
-}
-
-export function directionValue(value: number, min: number, max: number): string {
-  if (value < min) {
-    return "↑";
-  } else if (value > max) {
-    return "↓";
-  } else {
-    return "";
-  }
-}
-
-function colorThresholdValue(value: number, threshold: number): string {
-  if (value >= threshold) {
-    return "text-text-success";
-  } else if (value >= threshold * 0.5) {
-    return "text-icon-yellow";
-  } else {
-    return "text-text-error";
-  }
 }

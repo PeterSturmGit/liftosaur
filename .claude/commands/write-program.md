@@ -118,6 +118,7 @@ Pay special attention to:
 - How percentages, rest times, and weights are specified
 - **Rest timers are NOT inherited across weeks.** If a template defines `/ 120s`, every week override must also include `/ 120s` or the timer will be lost for that week.
 - Starting weights: If the program uses 1RM percentages or RPE targets, use those notations. Otherwise, ALWAYS set a default starting weight for every exercise. Look up sensible defaults from `startingWeightLb` in `src/models/exercise.ts`.
+- Bodyweight exercises (crunches, pull-ups, dips, push-ups, planks): write `0lb` on each exercise line, even when its template already has `0lb`. Without a weight, the app asks the user to enter one.
 
 #### 3c. Output Format
 
@@ -163,7 +164,7 @@ Answer text here.
 `` `
 ```
 
-**Exercise Reference Syntax:** When mentioning exercises in the description text, use this syntax: `[{Exercise Name}]` (e.g., `[{Squat}]`, `[{Bench Press}]`)
+**Exercise Reference Syntax:** When mentioning exercises in the description text, use this syntax: `[{Exercise Name}]` (e.g., `[{Squat}]`, `[{Bench Press}]`). Never use it in the summary paragraph above `<!-- more -->` - the app shows that paragraph as plain text, so the brackets render literally. Write plain exercise names there.
 
 **Program Cross-Reference Syntax:** When mentioning other Liftosaur programs, link to them: `[Program Name](/programs/program-id)` (e.g., `[GZCLP](/programs/gzclp)`). Check existing programs in `programs/builtin/` for correct IDs. Only link to programs that exist.
 

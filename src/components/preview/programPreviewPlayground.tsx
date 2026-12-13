@@ -40,7 +40,7 @@ function buildDayDispatch(
   stats: IStats
 ): IDispatch {
   return (async (action: unknown) => {
-    const newProgress = buildCardsReducer(settings, stats, undefined)(progress, action as ICardsAction);
+    const newProgress = buildCardsReducer([], settings, stats, undefined)(progress, action as ICardsAction);
     onProgressChange(playgroundDispatch, weekIndex, dayIndex, newProgress);
   }) as IDispatch;
 }
@@ -49,6 +49,7 @@ interface IProgramPreviewPlaygroundProps {
   program: IProgram;
   settings: ISettings;
   isPlayground: boolean;
+  isReadOnly?: boolean;
   scrollableTabsProps?: Partial<IScrollableTabsProps>;
   stats: IStats;
   hasNavbar?: boolean;
@@ -104,7 +105,8 @@ export function playgroundOnProgramChange(
                   day.day,
                   newEvaluatedProgram,
                   state.settings,
-                  stats
+                  stats,
+                  day.progress
                 );
                 return {
                   ...day,
@@ -142,7 +144,8 @@ export function playgroundOnSettingsChange(
                   day.day,
                   evaluatedProgram,
                   newSettings,
-                  stats
+                  stats,
+                  day.progress
                 );
                 return {
                   ...day,
@@ -273,6 +276,7 @@ function PlaygroundWeekContent(p: IPlaygroundWeekContentProps): JSX.Element {
                 progress={d.progress}
                 settings={state.settings}
                 isPlayground={state.isPlayground}
+                isReadOnly={props.isReadOnly}
                 stats={props.stats}
                 onProgressChange={handleProgressChange}
                 onFinish={handleFinish}
@@ -523,6 +527,7 @@ function ProgramPreviewAllWeeks(props: IProgramPreviewAllWeeksProps): JSX.Elemen
                   progress={d.progress}
                   settings={props.settings}
                   isPlayground={props.isPlayground}
+                  isReadOnly={props.isReadOnly}
                   stats={props.stats}
                   onProgressChange={handleProgressChange}
                   onFinish={handleFinish}

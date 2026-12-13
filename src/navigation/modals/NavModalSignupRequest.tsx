@@ -1,6 +1,6 @@
 import type { JSX } from "react";
 import { useState } from "react";
-import { View, Image } from "react-native";
+import { View, Image, Platform } from "react-native";
 import { useNavigation } from "@react-navigation/native";
 import { useAppState } from "../StateContext";
 import { ModalScreenContainer } from "../ModalScreenContainer";
@@ -9,8 +9,8 @@ import { Text } from "../../components/primitives/text";
 import { Button } from "../../components/button";
 import { IState, updateState } from "../../models/state";
 import { lb } from "lens-shmens";
-import { SendMessage_isIos, SendMessage_isAndroid } from "../../utils/sendMessage";
 import { Thunk_log, Thunk_pushScreen } from "../../ducks/thunks";
+import { useClearOnModalRemove } from "../useClearOnModalRemove";
 import { HostConfig_resolveUrl } from "../../utils/hostConfig";
 
 export function NavModalSignupRequest(): JSX.Element {
@@ -26,9 +26,10 @@ export function NavModalSignupRequest(): JSX.Element {
       .recordModify((r) => [...r, Date.now()]),
   ];
 
+  useClearOnModalRemove(() => updateState(dispatch, lbSaveSignupRequestDate, "Close signup request"));
+
   const onClose = (): void => {
     dispatch(Thunk_log("ls-signup-request-close"));
-    updateState(dispatch, lbSaveSignupRequestDate, "Close signup request");
     navigation.goBack();
   };
 
@@ -56,12 +57,12 @@ export function NavModalSignupRequest(): JSX.Element {
             already! This is awesome! Consider <Text className="font-bold">signing up</Text> so your workout history
             would be backed up in the cloud.
           </Text>
-          {SendMessage_isIos() && (
+          {Platform.OS === "ios" && (
             <Text className="mt-4 text-center">
               It's a one-click process via <Text className="font-bold">Sign-in with Apple</Text>.
             </Text>
           )}
-          {SendMessage_isAndroid() && (
+          {Platform.OS === "android" && (
             <Text className="mt-4 text-center">
               It's a quick process via <Text className="font-bold">Sign-in with Google</Text>.
             </Text>
@@ -75,7 +76,6 @@ export function NavModalSignupRequest(): JSX.Element {
               testID="modal-signup-request-later"
               className="mr-3 ls-signup-request-maybe-later"
               onClick={() => {
-                updateState(dispatch, lbSaveSignupRequestDate, "Defer signup request");
                 navigation.goBack();
               }}
             >
@@ -88,7 +88,6 @@ export function NavModalSignupRequest(): JSX.Element {
               testID="modal-signup-request-submit"
               className="ls-signup-request-signup"
               onClick={() => {
-                updateState(dispatch, lbSaveSignupRequestDate, "Accept signup request");
                 dispatch(Thunk_pushScreen("account"));
                 navigation.goBack();
               }}

@@ -6,16 +6,17 @@ import {
   PlaywrightUtils_typeKeyboard,
   PlaywrightUtils_selectBuiltin,
   PlaywrightUtils_disableTours,
+  PlaywrightUtils_selectOption,
 } from "./playwrightUtils";
 import { test, expect } from "@playwright/test";
 
 test("Basic Beginner Program", async ({ page }) => {
   page.on("dialog", (dialog) => dialog.accept());
   await page.goto(startpage + "?skipintro=1&nosync=true");
-  PlaywrightUtils_disableTours(page);
+  await PlaywrightUtils_disableTours(page);
   await PlaywrightUtils_selectBuiltin(page);
   await page.getByRole("button", { name: "Basic Beginner Routine" }).click();
-  PlaywrightUtils_disableSubscriptions(page);
+  await PlaywrightUtils_disableSubscriptions(page);
   await page.getByTestId("clone-program").click();
   await page.getByTestId("footer-workout").click();
   await page.getByTestId("bottom-sheet").getByTestId("start-workout").click();
@@ -27,11 +28,12 @@ test("Basic Beginner Program", async ({ page }) => {
     .locator("[data-testid^=exercise-]:has-text('Bent Over Row')")
     .getByTestId("exercise-equipment-picker")
     .click();
-  await page.getByTestId("modal-equipment").getByTestId("menu-item-value-equipment").click();
-  await page.getByTestId("scroll-barrel-item-barbell").scrollIntoViewIfNeeded();
-  await page.getByTestId("scroll-barrel-item-barbell").click();
+  await PlaywrightUtils_selectOption(
+    page.getByTestId("modal-equipment").getByTestId("menu-item-value-equipment"),
+    "barbell"
+  );
   await page.waitForTimeout(1000);
-  await page.getByTestId("modal-close").and(page.locator(":visible")).click();
+  await page.getByTestId("bottom-sheet-close").and(page.locator(":visible")).click();
 
   await PlaywrightUtils_clickAll(page.getByTestId("entry-bent-over-row").getByTestId("complete-set"));
   await page.getByTestId("modal-amrap-input").fill("5");
@@ -44,11 +46,12 @@ test("Basic Beginner Program", async ({ page }) => {
   // Second exercise is successful
   await page.getByTestId("workout-tab-squat").click();
   await page.getByTestId("entry-squat").getByTestId("exercise-equipment-picker").click();
-  await page.getByTestId("modal-equipment").getByTestId("menu-item-value-equipment").click();
-  await page.getByTestId("scroll-barrel-item-barbell").scrollIntoViewIfNeeded();
-  await page.getByTestId("scroll-barrel-item-barbell").click();
+  await PlaywrightUtils_selectOption(
+    page.getByTestId("modal-equipment").getByTestId("menu-item-value-equipment"),
+    "barbell"
+  );
   await page.waitForTimeout(1000);
-  await page.getByTestId("modal-close").and(page.locator(":visible")).click();
+  await page.getByTestId("bottom-sheet-close").and(page.locator(":visible")).click();
 
   await PlaywrightUtils_clickAll(page.getByTestId("entry-squat").getByTestId("complete-set"));
   await page.getByTestId("modal-amrap-input").fill("5");
@@ -74,11 +77,12 @@ test("Basic Beginner Program", async ({ page }) => {
   // Second exercise is successful
   await page.getByTestId("workout-tab-deadlift").click();
   await page.locator("[data-testid^=exercise-]:has-text('Deadlift')").getByTestId("exercise-equipment-picker").click();
-  await page.getByTestId("modal-equipment").getByTestId("menu-item-value-equipment").click();
-  await page.getByTestId("scroll-barrel-item-barbell").scrollIntoViewIfNeeded();
-  await page.getByTestId("scroll-barrel-item-barbell").click();
+  await PlaywrightUtils_selectOption(
+    page.getByTestId("modal-equipment").getByTestId("menu-item-value-equipment"),
+    "barbell"
+  );
   await page.waitForTimeout(1000);
-  await page.getByTestId("modal-close").and(page.locator(":visible")).click();
+  await page.getByTestId("bottom-sheet-close").and(page.locator(":visible")).click();
 
   await PlaywrightUtils_clickAll(page.getByTestId("entry-deadlift").getByTestId("complete-set"));
   await page.getByTestId("modal-amrap-input").fill("5");
@@ -97,11 +101,12 @@ test("Basic Beginner Program", async ({ page }) => {
     .locator("[data-testid^=exercise-]:has-text('Overhead Press')")
     .getByTestId("exercise-equipment-picker")
     .click();
-  await page.getByTestId("modal-equipment").getByTestId("menu-item-value-equipment").click();
-  await page.getByTestId("scroll-barrel-item-barbell").scrollIntoViewIfNeeded();
-  await page.getByTestId("scroll-barrel-item-barbell").click();
+  await PlaywrightUtils_selectOption(
+    page.getByTestId("modal-equipment").getByTestId("menu-item-value-equipment"),
+    "barbell"
+  );
   await page.waitForTimeout(1000);
-  await page.getByTestId("modal-close").and(page.locator(":visible")).click();
+  await page.getByTestId("bottom-sheet-close").and(page.locator(":visible")).click();
 
   await PlaywrightUtils_clickAll(page.getByTestId("entry-overhead-press").getByTestId("complete-set"));
   await page.getByTestId("modal-amrap-input").fill("5");

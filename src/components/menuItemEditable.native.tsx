@@ -1,5 +1,6 @@
 import { JSX, Dispatch, ReactNode, SetStateAction, useRef, useEffect, RefObject } from "react";
-import { View, Pressable, TextInput, Platform } from "react-native";
+import { View, Pressable, Platform } from "react-native";
+import { TextInput, ITextInput } from "./primitives/textInput";
 import { Text } from "./primitives/text";
 import { Switch } from "./primitives/switch";
 import { MenuItemWrapper } from "./menuItem";
@@ -8,7 +9,7 @@ import { StringUtils_dashcase } from "../utils/string";
 import { MathUtils_normalizeNumStr } from "../utils/math";
 import { ActionSheet_show } from "../utils/actionSheet";
 
-type IMenuItemType = "text" | "number" | "select" | "boolean" | "desktop-select" | "select2";
+type IMenuItemType = "text" | "number" | "select" | "boolean" | "desktop-select";
 
 interface IMenuItemEditableValueProps {
   name: string;
@@ -37,7 +38,7 @@ interface IMenuItemEditableProps extends IMenuItemEditableValueProps {
 }
 
 export function MenuItemEditable(props: IMenuItemEditableProps): JSX.Element {
-  const inputRef = useRef<TextInput>(null);
+  const inputRef = useRef<ITextInput>(null);
   const isTextInput = props.type === "text" || props.type === "number";
 
   return (
@@ -98,11 +99,11 @@ export function MenuItemEditable(props: IMenuItemEditableProps): JSX.Element {
 export function MenuItemValue(
   props: {
     setPatternError: Dispatch<SetStateAction<boolean>>;
-    inputRef?: RefObject<TextInput | null>;
+    inputRef?: RefObject<ITextInput | null>;
     onInput?: (v: string) => void;
   } & IMenuItemEditableValueProps
 ): JSX.Element | null {
-  if (props.type === "desktop-select" || props.type === "select" || props.type === "select2") {
+  if (props.type === "desktop-select" || props.type === "select") {
     const currentLabel = (props.values || []).find(([k]) => k === props.value)?.[1] ?? "";
 
     const showPicker = (): void => {
@@ -150,9 +151,9 @@ function NativeTextValue(props: {
   onInput?: (v: string) => void;
   keyboardType: "numeric" | "default";
   maxLength?: number;
-  inputRef?: RefObject<TextInput | null>;
+  inputRef?: RefObject<ITextInput | null>;
 }): JSX.Element {
-  const localRef = useRef<TextInput>(null);
+  const localRef = useRef<ITextInput>(null);
   const ref = props.inputRef ?? localRef;
   const currentValueRef = useRef(props.value ?? "");
   const isNumeric = props.keyboardType === "numeric";
@@ -169,7 +170,7 @@ function NativeTextValue(props: {
     <TextInput
       ref={ref}
       className="py-2 text-base text-right text-text-link"
-      style={{ minWidth: 80, fontFamily: "Poppins" }}
+      style={{ minWidth: 80 }}
       defaultValue={currentValueRef.current}
       onChangeText={(text) => {
         const newValue = isNumeric ? MathUtils_normalizeNumStr(text) : text;

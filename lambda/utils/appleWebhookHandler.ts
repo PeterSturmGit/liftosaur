@@ -1,7 +1,10 @@
 import { IDI } from "../utils/di";
 import { UserDao } from "../dao/userDao";
 import { PaymentDao } from "../dao/paymentDao";
+import { SubscriptionDetailsDao } from "../dao/subscriptionDetailsDao";
 import { AppleJWTVerifier } from "./appleJwtVerifier";
+import { ApplePaymentAttribution_apply } from "./applePaymentAttribution";
+import { AppleOfferAffiliate_renewalOffer } from "./appleOfferAffiliate";
 
 export interface IAppleNotificationV2 {
   signedPayload: string;
@@ -19,13 +22,24 @@ export interface IAppleTransactionInfo {
   currency?: string;
   offerDiscountType?: "FREE_TRIAL" | "PAY_UP_FRONT" | "PAY_AS_YOU_GO";
   offerIdentifier?: string;
+  offerType?: number;
+  inAppOwnershipType?: string;
+  environment?: "Sandbox" | "Production";
 }
 
 interface IApplePayloadData {
   notificationType: string;
+  signedDate?: number;
   data?: {
     signedTransactionInfo?: string;
+    signedRenewalInfo?: string;
   };
+}
+
+interface IAppleRenewalInfo {
+  autoRenewStatus?: number;
+  offerIdentifier?: string;
+  offerType?: number;
 }
 
 export class AppleWebhookHandler {
@@ -64,10 +78,21 @@ export class AppleWebhookHandler {
         this.di.log.log("Apple webhook: Failed to verify transaction info JWT");
         return { status: "ok" };
       }
+      const notificationType = payloadData.notificationType;
+      const renewalInfo = payloadData.data.signedRenewalInfo
+        ? (jwtVerifier.verifyJWT(payloadData.data.signedRenewalInfo) as IAppleRenewalInfo | null)
+        : null;
+      const renewalOffer = AppleOfferAffiliate_renewalOffer({
+        notificationType,
+        transaction: transactionInfo,
+        renewal: renewalInfo,
+        signedDate: payloadData.signedDate,
+      });
       const paymentDao = new PaymentDao(this.di);
 
       if (await paymentDao.doesExist(transactionInfo.transactionId)) {
         this.di.log.log(`Apple webhook: Payment with transaction ID ${transactionInfo.transactionId} already exists`);
+        await ApplePaymentAttribution_apply(this.di, { transaction: transactionInfo, renewalOffer });
         return { status: "ok" };
       }
 
@@ -81,8 +106,14 @@ export class AppleWebhookHandler {
         return { status: "ok" };
       }
 
+      await this.updateSubscriptionStatus(userId, notificationType, transactionInfo, renewalInfo);
+      await ApplePaymentAttribution_apply(this.di, {
+        transaction: transactionInfo,
+        fallbackUserId: userId,
+        renewalOffer,
+      });
+
       let paymentType: "purchase" | "renewal" | "refund";
-      const notificationType = payloadData.notificationType;
 
       switch (notificationType) {
         case "SUBSCRIBED":
@@ -128,6 +159,8 @@ export class AppleWebhookHandler {
         isFreeTrialPayment: transactionInfo.offerDiscountType === "FREE_TRIAL",
         subscriptionStartTimestamp: transactionInfo.originalPurchaseDate,
         offerIdentifier: transactionInfo.offerIdentifier,
+        isTest: transactionInfo.environment === "Sandbox",
+        inAppOwnershipType: transactionInfo.inAppOwnershipType,
       });
 
       this.di.log.log(
@@ -138,6 +171,35 @@ export class AppleWebhookHandler {
     } catch (error) {
       this.di.log.log("Apple webhook error:", error);
       return { status: "error" };
+    }
+  }
+
+  private async updateSubscriptionStatus(
+    userId: string,
+    notificationType: string,
+    transactionInfo: IAppleTransactionInfo,
+    renewalInfo: IAppleRenewalInfo | null
+  ): Promise<void> {
+    try {
+      const isLifetime = transactionInfo.productId.indexOf("lifetime") !== -1;
+      const expires = isLifetime ? 4105144800000 : (transactionInfo.expiresDate ?? 0);
+      const isTerminal =
+        notificationType === "EXPIRED" ||
+        notificationType === "GRACE_PERIOD_EXPIRED" ||
+        notificationType === "REVOKE" ||
+        notificationType === "REFUND";
+      const isActive = isTerminal ? false : expires > Date.now();
+      const autoRenew = renewalInfo?.autoRenewStatus != null ? renewalInfo.autoRenewStatus === 1 : undefined;
+      const updated = await new SubscriptionDetailsDao(this.di).updateStatus(userId, "apple", {
+        isActive,
+        expires,
+        autoRenew,
+      });
+      this.di.log.log(
+        `Apple webhook: ${updated ? "updated" : "skipped"} subscription status for ${userId} (${notificationType}): isActive=${isActive}, autoRenew=${autoRenew}`
+      );
+    } catch (e) {
+      this.di.log.log("Apple webhook: failed to update subscription status", e);
     }
   }
 }

@@ -3,7 +3,7 @@ import type { TurboModule } from "react-native";
 import type { EventEmitter } from "react-native/Libraries/Types/CodegenTypes";
 import { TurboModuleRegistry } from "react-native";
 
-export type LiftosaurTimerPermissionStatus = "granted" | "denied" | "unavailable";
+export type LiftosaurTimerPermissionStatus = "granted" | "denied" | "unavailable" | "notDetermined";
 
 export type LiftosaurTimerStartResult = {
   scheduled: boolean;
@@ -20,6 +20,8 @@ export type LiftosaurTimerStartParams = {
   volume: number;
   vibration: boolean;
   ignoreDoNotDisturb: boolean;
+  timerSinceMs: number;
+  timerSeconds: number;
 };
 
 export type LiftosaurTimerFiredEvent = {
@@ -33,7 +35,7 @@ export interface Spec extends TurboModule {
   scheduleReminder(duration: number, title: string, body: string): Promise<LiftosaurTimerStartResult>;
   cancelReminder(): Promise<void>;
 
-  playSound(volume: number, vibration: boolean): Promise<void>;
+  playSound(volume: number, vibration: boolean, sound: string): Promise<void>;
 
   getNotificationPermission(): Promise<LiftosaurTimerPermissionStatus>;
   requestNotificationPermission(): Promise<LiftosaurTimerPermissionStatus>;

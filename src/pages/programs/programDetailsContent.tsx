@@ -37,7 +37,7 @@ export interface IProgramDetailsContentProps {
 
 export function ProgramDetailsContent(props: IProgramDetailsContentProps): JSX.Element {
   const { program, indexEntry } = props;
-  const settings = props.units ? { ...Settings_build(), units: props.units } : Settings_build();
+  const settings = Settings_build(props.units);
   const fullProgram = Program_fullProgram(ObjectUtils_clone(program), settings);
   const evaluatedProgram = Program_evaluate(ObjectUtils_clone(program), settings);
   const descriptionText = props.fullDescription || program.description;
@@ -71,7 +71,7 @@ export function ProgramDetailsContent(props: IProgramDetailsContentProps): JSX.E
             <span className="mx-1">/</span>
             <span className="text-text-primary">{program.name}</span>
           </nav>
-          <h1 className="text-2xl font-bold leading-8">{program.name} Workout Program</h1>
+          <h1 className="text-2xl font-bold leading-scaled-8">{program.name} Workout Program</h1>
           {program.author && (
             <div className="mt-2 mb-4 text-sm font-bold">
               {program.url ? (
@@ -161,14 +161,7 @@ export function ProgramDetailsContent(props: IProgramDetailsContentProps): JSX.E
               </div>
               <div>Week Stats</div>
             </button>
-            {isWeekStatsOpen && (
-              <PlannerWeekStats
-                hideTitle={true}
-                dispatch={() => {}}
-                evaluatedDays={evaluatedDays}
-                settings={settings}
-              />
-            )}
+            {isWeekStatsOpen && <PlannerWeekStats hideTitle={true} evaluatedDays={evaluatedDays} settings={settings} />}
           </div>
         </div>
       </div>

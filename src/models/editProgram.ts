@@ -1,19 +1,12 @@
 import { lb } from "lens-shmens";
-import {
-  emptyProgramId,
-  IEvaluatedProgram,
-  Program_evaluate,
-  Program_getFirstProgramExercise,
-  Program_create,
-  Program_createFromHistoryRecord,
-} from "./program";
+import { emptyProgramId, IEvaluatedProgram, Program_create, Program_createFromHistoryRecord } from "./program";
 import { IDispatch } from "../ducks/types";
 import { ObjectUtils_diff, ObjectUtils_keys, ObjectUtils_clone, ObjectUtils_entries } from "../utils/object";
 import { updateState, IState } from "./state";
-import { IProgram, IDayData, IProgramState, ISettings, IHistoryRecord } from "../types";
+import { IProgram, IProgramState, ISettings, IHistoryRecord } from "../types";
 import { Dialog_alert } from "../utils/dialog";
 import { updateStateVariable } from "./editProgramLenses";
-import { IPlannerProgramExercise, IPlannerExerciseState, IPlannerState } from "../pages/planner/models/types";
+import { IPlannerProgramExercise, IPlannerState, IPlannerUi, IPlannerEditMode } from "../pages/planner/models/types";
 import { PP_iterate2 } from "./pp";
 import { PlannerProgramExercise_getState } from "../pages/planner/models/plannerProgramExercise";
 import { ProgramToPlanner } from "./programToPlanner";
@@ -91,47 +84,23 @@ export function EditProgram_setNextDay(dispatch: IDispatch, programId: string, n
   );
 }
 
-export function EditProgram_initPlannerState(
-  id: string,
-  program: IProgram,
-  focusedDay?: IDayData,
-  key?: string
-): IPlannerState {
+export const EditProgram_tabLabels = ["Preview", "Edit", "Playground"] as const;
+
+export function EditProgram_mode(ui: IPlannerUi): IPlannerEditMode {
+  return ui.mode ?? "grid";
+}
+
+export function EditProgram_initPlannerState(id: string, program: IProgram): IPlannerState {
   return {
     id,
     current: { program },
     ui: {
-      weekIndex: focusedDay?.week != null ? focusedDay.week - 1 : 0,
-      focusedDay: focusedDay ? { ...focusedDay, key } : undefined,
-      mode: "ui",
+      weekIndex: 0,
+      mode: "grid",
       exerciseUi: { edit: new Set(), collapsed: new Set() },
       dayUi: { collapsed: new Set() },
-      weekUi: { collapsed: new Set() },
     },
     history: { past: [], future: [] },
-  };
-}
-
-export function EditProgram_initPlannerProgramExerciseState(
-  program: IProgram,
-  settings: ISettings,
-  key: string,
-  dayData: Required<IDayData>,
-  fromWorkout: boolean
-): IPlannerExerciseState {
-  const evaluatedProgram = Program_evaluate(program, settings);
-  const programExercise = Program_getFirstProgramExercise(evaluatedProgram, key);
-  return {
-    current: { program },
-    history: { past: [], future: [] },
-    ui: {
-      weekIndex: dayData.week - 1,
-      isProgressEnabled: !!programExercise?.progress,
-      isUpdateEnabled: !!programExercise?.update,
-      modeTabIndex: fromWorkout ? 1 : 0,
-      acrossWeeksTabIndex: fromWorkout ? 1 : undefined,
-      fromWorkout,
-    },
   };
 }
 

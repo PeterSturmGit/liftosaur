@@ -5,13 +5,19 @@ import { useAppState } from "../StateContext";
 import { ModalScreenContainer } from "../ModalScreenContainer";
 import { FormSheet } from "../FormSheet";
 import { Text } from "../../components/primitives/text";
-import { Thunk_postDebug, Thunk_adminCheckKey, Thunk_adminLoginAsUser } from "../../ducks/thunks";
+import {
+  Thunk_postDebug,
+  Thunk_adminCheckKey,
+  Thunk_adminLoginAsUser,
+  Thunk_adminListDebugSnapshots,
+  Thunk_adminEnableServerSync,
+} from "../../ducks/thunks";
+import { AdminDebug_isDebugAccountId } from "../../models/adminDebug";
 import { CollectionUtils_sortBy, CollectionUtils_nonnull } from "../../utils/collection";
 import { DateUtils_formatHHMMSS } from "../../utils/date";
 import { ObjectUtils_values } from "../../utils/object";
 import { Button } from "../../components/button";
 import { Input } from "../../components/input";
-import { SendMessage_toIos, SendMessage_toAndroid } from "../../utils/sendMessage";
 import { ShareLog_share } from "../../utils/shareLog";
 
 export function NavModalDebug(): JSX.Element {
@@ -26,6 +32,8 @@ export function NavModalDebug(): JSX.Element {
   const [keyError, setKeyError] = useState<string | undefined>(undefined);
   const [userId, setUserId] = useState("");
   const [storageId, setStorageId] = useState("");
+  const [snapshotTimestamp, setSnapshotTimestamp] = useState("");
+  const [snapshots, setSnapshots] = useState<string[] | undefined>(undefined);
 
   return (
     <ModalScreenContainer onClose={() => navigation.goBack()} isFullWidth>
@@ -67,8 +75,6 @@ export function NavModalDebug(): JSX.Element {
             name="share-device-logs"
             kind="purple"
             onClick={() => {
-              SendMessage_toIos({ type: "shareLog" });
-              SendMessage_toAndroid({ type: "shareLog" });
               ShareLog_share();
             }}
           >
@@ -120,6 +126,31 @@ export function NavModalDebug(): JSX.Element {
                 Admin key valid. The session loads into an isolated, non-syncing local account (tagged DEBUG in
                 Account). Switch back / delete it there when done.
               </Text>
+              {AdminDebug_isDebugAccountId(state.storage.tempUserId) && (
+                <View className="pb-4 mb-4 border-b border-border-neutral">
+                  {state.nosync ? (
+                    <>
+                      <View className="items-center">
+                        <Button
+                          name="debug-enable-server-sync"
+                          kind="purple"
+                          onClick={() => dispatch(Thunk_adminEnableServerSync(adminKey.trim()))}
+                        >
+                          Enable server sync (real round-trip)
+                        </Button>
+                      </View>
+                      <Text className="pt-1 text-xs text-gray2-main">
+                        Syncs this debug sandbox to an isolated debug_ server account for the full authenticated
+                        sync/merge path. Hard-guarded server-side to the debug_ namespace — never the real account.
+                      </Text>
+                    </>
+                  ) : (
+                    <Text className="text-xs text-text-success">
+                      ✓ Server sync enabled — syncing to {state.storage.tempUserId}
+                    </Text>
+                  )}
+                </View>
+              )}
               <Input
                 identifier="admin-userid"
                 label="User id"
@@ -144,6 +175,55 @@ export function NavModalDebug(): JSX.Element {
                   }}
                 />
               </View>
+              <View className="pt-2">
+                <Input
+                  identifier="admin-snapshot-timestamp"
+                  label="Local state snapshot timestamp (optional)"
+                  type="text"
+                  value={snapshotTimestamp}
+                  changeType="oninput"
+                  changeHandler={(r) => {
+                    if (r.success) {
+                      setSnapshotTimestamp(r.data);
+                    }
+                  }}
+                />
+                <Text className="pt-1 text-xs text-gray2-main">
+                  Loads the user's uploaded local IState (full device history), not the server storage.
+                </Text>
+                <View className="items-start mt-2">
+                  <Button
+                    name="admin-list-snapshots"
+                    kind="grayv2"
+                    onClick={() => {
+                      if (!userId.trim()) {
+                        return;
+                      }
+                      dispatch(Thunk_adminListDebugSnapshots(userId.trim(), adminKey.trim(), setSnapshots));
+                    }}
+                  >
+                    List snapshots
+                  </Button>
+                </View>
+                {snapshots != null &&
+                  (snapshots.length > 0 ? (
+                    <View className="pt-2">
+                      {snapshots.map((ts) => (
+                        <View key={ts} className="py-1">
+                          <Button
+                            name="admin-select-snapshot"
+                            kind="lightpurple"
+                            onClick={() => setSnapshotTimestamp(ts)}
+                          >
+                            {ts}
+                          </Button>
+                        </View>
+                      ))}
+                    </View>
+                  ) : (
+                    <Text className="pt-2 text-xs text-gray2-main">No snapshots found for this user.</Text>
+                  ))}
+              </View>
               <View className="items-center mt-3">
                 <Button
                   name="admin-login-as-user"
@@ -152,7 +232,14 @@ export function NavModalDebug(): JSX.Element {
                     if (!userId.trim()) {
                       return;
                     }
-                    dispatch(Thunk_adminLoginAsUser(userId.trim(), adminKey.trim(), storageId.trim() || undefined));
+                    dispatch(
+                      Thunk_adminLoginAsUser(
+                        userId.trim(),
+                        adminKey.trim(),
+                        storageId.trim() || undefined,
+                        snapshotTimestamp.trim() || undefined
+                      )
+                    );
                   }}
                 >
                   Login as user

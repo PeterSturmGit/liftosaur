@@ -26,6 +26,8 @@ const onboardingImages = [
   "/images/dinoequipment.png",
   "/images/dinoplates.png",
   "/images/dinoprogramselect.png",
+  "/images/dino-scope.png",
+  "/images/dino-warning.png",
 ];
 
 export function ScreenFirst(props: IProps): JSX.Element {
@@ -39,7 +41,7 @@ export function ScreenFirst(props: IProps): JSX.Element {
 
   return (
     <View className="flex flex-col flex-1 h-screen bg-background-default">
-      <View className="flex-1 px-4 pt-16 pb-4">
+      <View className="flex-1 px-gutter pt-16 pb-4">
         <StorySlider
           slides={[
             <FirstSlide />,
@@ -101,7 +103,7 @@ export function ScreenFirst(props: IProps): JSX.Element {
       </View>
       <View className="pb-6 mx-4">
         <Button
-          className="w-full"
+          className="w-full ls-onboarding-start"
           name="see-how-it-works"
           kind="purple"
           onClick={() => props.dispatch(Thunk_pushScreen("units"))}
@@ -113,7 +115,7 @@ export function ScreenFirst(props: IProps): JSX.Element {
         </Button>
         <View className="pb-4 mt-2">
           <Button
-            className="w-full"
+            className="w-full ls-onboarding-have-account"
             name="see-how-it-works"
             kind="transparent-purple"
             onClick={() => navigateToModal("accountModal")}
@@ -165,7 +167,7 @@ function FirstSlide(): JSX.Element {
         className="absolute top-0 bottom-0 left-0 right-0 w-full h-full"
         resizeMode="cover"
       />
-      <Text className="px-8 pt-24 text-3xl font-bold text-text-alwayswhite" style={{ lineHeight: 35 }}>
+      <Text className="px-8 pt-24 text-3xl font-bold leading-scaled-9 text-text-alwayswhite">
         The most powerful weightlifting{" "}
         <Text className="text-3xl" style={{ color: Tailwind_colors().purple[400] }}>
           planner

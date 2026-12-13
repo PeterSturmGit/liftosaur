@@ -1,4 +1,4 @@
-@import "tailwindcss";
+@import "tailwindcss" source(".");
 @import "../theme.generated.css";
 
 @custom-variant light (&:where(.light, .light *, :not(.dark, .dark *)));
@@ -8,6 +8,12 @@
   html,
   :host {
     -webkit-tap-highlight-color: revert;
+  }
+
+  /* Tailwind v4 preflight resets buttons to cursor: default; v3 used pointer. */
+  button:not(:disabled),
+  [role="button"]:not(:disabled) {
+    cursor: pointer;
   }
 }
 
@@ -170,7 +176,9 @@ html.liftosaur-app #app {
 @layer base {
   .code.block,
   .planner-editor-view,
-  .planner-editor-view * {
+  .planner-editor-view *,
+  .liftograph-editor-view,
+  .liftograph-editor-view * {
     font-family: "Iosevka Web" !important;
   }
 }
@@ -400,36 +408,12 @@ input[type="checkbox"].checkbox {
   box-shadow: 0 0 4px rgba(255, 27, 27, 0.38);
 }
 
-.barrel-bg {
-  background: linear-gradient(
-    0deg,
-    rgb(255, 255, 255) 0px,
-    rgb(255, 255, 255) 5%,
-    rgba(255, 255, 255, 0) 30%,
-    rgba(255, 255, 255, 0) 60%,
-    rgb(255, 255, 255) 95%,
-    rgb(255, 255, 255) 100%
-  );
-}
-
 .dark .footer-shadow {
   box-shadow: 0 0 4px 0 rgba(255, 255, 255, 0.2);
 }
 
 .dark .navbar-shadow {
   box-shadow: 0 0 4px rgba(255, 255, 255, 0.38);
-}
-
-.dark .barrel-bg {
-  background: linear-gradient(
-    0deg,
-    rgb(0, 0, 0) 0px,
-    rgb(0, 0, 0) 5%,
-    rgba(0, 0, 0, 0) 30%,
-    rgba(0, 0, 0, 0) 60%,
-    rgb(0, 0, 0) 95%,
-    rgb(0, 0, 0) 100%
-  );
 }
 
 .radio input[type="radio"] {
@@ -875,25 +859,12 @@ iframe#exercise-youtube-player {
   height: 1.35rem;
 }
 
-.planner-stats-tooltip {
-  top: 30px;
-  right: 0;
-}
-
 .planner-editor-error {
   top: 0px;
 }
 
 #app .planner-editor-error {
   top: 3.5rem;
-}
-
-@media (max-width: 640px) {
-  .planner-stats-tooltip {
-    top: 30px;
-    left: 0;
-    right: auto;
-  }
 }
 
 .planner-editor-view .cm-scroller {

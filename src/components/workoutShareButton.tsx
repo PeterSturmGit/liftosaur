@@ -11,6 +11,7 @@ interface IWorkoutShareButtonProps {
   history: IHistoryRecord[];
   icon: JSX.Element;
   settings: ISettings;
+  onPress?: () => void;
 }
 
 export function WorkoutShareButton(props: IWorkoutShareButtonProps): JSX.Element {
@@ -19,8 +20,9 @@ export function WorkoutShareButton(props: IWorkoutShareButtonProps): JSX.Element
   return (
     <View className="relative overflow-hidden">
       <Pressable
-        className="w-10 h-10 rounded-full bg-background-subtle items-center justify-center nm-workout-share-image"
+        className="w-scaled-10 h-scaled-10 rounded-full bg-background-subtle items-center justify-center nm-workout-share-image"
         onPress={async () => {
+          props.onPress?.();
           setIsLoading(true);
           try {
             const dataUrl = await ImageShareUtils.generateImageDataUrl(workoutShareRef.current!);

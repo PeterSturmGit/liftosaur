@@ -3,7 +3,6 @@ import {
   warmupValues,
   Exercise_eq,
   Exercise_getIsUnilateral,
-  Exercise_getWarmupSets,
   Exercise_toKey,
   Exercise_onerm,
   Exercise_findById,
@@ -14,11 +13,13 @@ import { ScriptRunner } from "../parser";
 import { Dialog_alert } from "../utils/dialog";
 import {
   IScriptBindings,
+  IScriptFnContext,
   Progress_getEntryId,
   Progress_runUpdateScriptForEntry,
   Progress_createScriptBindings,
   Progress_createScriptFunctions,
   Progress_getDayData,
+  Progress_scriptExerciseContext,
 } from "./progress";
 import { lb } from "lens-shmens";
 import { IDispatch } from "../ducks/types";
@@ -65,14 +66,14 @@ import {
 } from "../utils/object";
 import { Exporter_toFile } from "../utils/exporter";
 import { DateUtils_formatYYYYMMDD } from "../utils/date";
-import { ICustomExercise, IProgramContentSettings, IPlannerProgram, IPercentage } from "../types";
+import { ICustomExercise, IProgramContentSettings, IPlannerProgram, IPercentage, IScriptErrorHandler } from "../types";
 import {
-  ProgramExercise_approxTimeMs,
   ProgramExercise_applyVariables,
   ProgramExercise_doesUse1RM,
   ProgramExercise_doesUseRPE,
 } from "./programExercise";
 import { Thunk_pushScreen } from "../ducks/thunks";
+import { WorkoutTimeEstimate_dayMs } from "./workoutTimeEstimate";
 import type { INavigateOpts } from "../navigation/navigationService";
 import { getLatestMigrationVersion } from "../migrations/migrations";
 import { Encoder_encodeIntoUrl } from "../utils/encoder";
@@ -83,6 +84,7 @@ import {
   IExportedPlannerProgram,
   IPlannerProgramExercise,
   IPlannerProgramExerciseWithType,
+  IReuseCandidate,
 } from "../pages/planner/models/types";
 import memoize from "micro-memoize";
 import { PlannerProgram_switchToUnit } from "../pages/planner/models/plannerProgram";
@@ -90,25 +92,30 @@ import {
   IByExercise,
   IByTag,
   PlannerEvaluator_forceEvaluate,
+  PlannerEvaluator_evaluate,
   PlannerEvaluator_changeExerciseName,
 } from "../pages/planner/plannerEvaluator";
+import { PlannerKey_fromFullName } from "../pages/planner/plannerKey";
 import { PP_iterate2, PP_iterate } from "./pp";
+import { WarmupScheme_build } from "./warmupScheme";
 import {
   PlannerProgramExercise_currentEvaluatedSetVariation,
-  PlannerProgramExercise_programWarmups,
+  PlannerProgramExercise_warmups,
   PlannerProgramExercise_getProgressScript,
   PlannerProgramExercise_currentEvaluatedSetVariationIndex,
+  PlannerProgramExercise_currentExerciseVariationIndex,
   PlannerProgramExercise_currentDescriptionIndex,
   PlannerProgramExercise_getState,
   PlannerProgramExercise_createExerciseFromEntry,
 } from "../pages/planner/models/plannerProgramExercise";
 import { CollectionUtils_sortBy, CollectionUtils_uniqBy } from "../utils/collection";
-import { PlannerSyntaxError } from "../pages/planner/plannerExerciseEvaluator";
+import { IPlannerEvalResult, PlannerSyntaxError } from "../pages/planner/plannerExerciseEvaluator";
 import { UrlUtils_build } from "../utils/url";
 import { Service } from "../api/service";
 import { EditProgram_initPlannerState } from "./editProgram";
 import { ProgramSet_getEvaluatedWeight } from "./programSet";
 import { Stats_getCurrentMovingAverageBodyweight } from "./stats";
+import { LiftoscriptRandom_init, LiftoscriptRandom_seed } from "../liftoscriptRandom";
 
 declare let __HOST__: string;
 
@@ -196,6 +203,14 @@ export function Program_getProgram(state: IState, id?: string): IProgram | undef
   }
 }
 
+export function Program_getCurrentOrEmpty(programs: IProgram[], currentProgramId?: string): IProgram {
+  const current =
+    currentProgramId != null && currentProgramId !== emptyProgramId
+      ? programs.find((p) => p.id === currentProgramId)
+      : undefined;
+  return current ?? Program_createEmptyProgram();
+}
+
 export function Program_getFullProgram(state: IState, id?: string): IProgram | undefined {
   const program = Program_getProgram(state, id);
   if (program) {
@@ -223,9 +238,6 @@ export function Program_cleanPlannerProgram(program: IProgram): IProgram {
       exercises: [],
       days: [],
       weeks: [],
-      deletedDays: [],
-      deletedWeeks: [],
-      deletedExercises: [],
     };
   } else {
     return program;
@@ -236,15 +248,21 @@ export function Program_isEmpty(program?: IProgram | IEvaluatedProgram): boolean
   return program?.id === emptyProgramId;
 }
 
-export function Program_uses1RM(program: IEvaluatedProgram): boolean {
-  const allExercises = Program_getAllProgramExercises(program);
-  return allExercises.some((e) => ProgramExercise_doesUse1RM(e));
-}
+export const Program_uses1RM = memoize(
+  (program: IEvaluatedProgram): boolean => {
+    const allExercises = Program_getAllProgramExercises(program);
+    return allExercises.some((e) => ProgramExercise_doesUse1RM(e));
+  },
+  { maxSize: 10 }
+);
 
-export function Program_usesRPE(program: IEvaluatedProgram): boolean {
-  const allExercises = Program_getAllProgramExercises(program);
-  return allExercises.some((e) => ProgramExercise_doesUseRPE(e));
-}
+export const Program_usesRPE = memoize(
+  (program: IEvaluatedProgram): boolean => {
+    const allExercises = Program_getAllProgramExercises(program);
+    return allExercises.some((e) => ProgramExercise_doesUseRPE(e));
+  },
+  { maxSize: 10 }
+);
 
 export function Program_getProgramExercisesFromExerciseType(
   program: IEvaluatedProgram,
@@ -281,11 +299,12 @@ export function Program_nextHistoryEntry(
   index: number,
   programExercise: IPlannerProgramExerciseWithType,
   stats: IStats,
-  settings: ISettings
+  settings: ISettings,
+  startTime: number
 ): IHistoryEntry {
   const exercise = programExercise.exerciseType;
   const programSets = PlannerProgramExercise_currentEvaluatedSetVariation(programExercise)?.sets;
-  const warmupSets = PlannerProgramExercise_programWarmups(programExercise, settings);
+  const warmupSets = PlannerProgramExercise_warmups(programExercise);
   const sets: ISet[] = [];
   for (let i = 0; i < programSets.length; i++) {
     const programSet = programSets[i];
@@ -302,6 +321,9 @@ export function Program_nextHistoryEntry(
       isUnilateral: Exercise_getIsUnilateral(exercise, settings),
       rpe: programSet.rpe,
       timer: programSet.timer,
+      setTimer: programSet.setTimer,
+      isOverflowSetTimer: programSet.isOverflowSetTimer,
+      auto: programSet.auto,
       logRpe: programSet.logRpe,
       askWeight: programSet.askWeight,
       originalWeight: programSet.weight,
@@ -320,10 +342,19 @@ export function Program_nextHistoryEntry(
     programExerciseId: programExercise.key,
     sets,
     superset: programExercise.superset?.name,
-    warmupSets: Exercise_getWarmupSets(exercise, sets[0]?.weight, settings, warmupSets),
+    warmupSets: WarmupScheme_build(exercise, sets[0]?.weight, settings, warmupSets),
   };
   try {
-    return Progress_runUpdateScriptForEntry(entry, dayData, programExercise, program.states, -1, settings, stats);
+    return Progress_runUpdateScriptForEntry(
+      entry,
+      dayData,
+      programExercise,
+      program.states,
+      -1,
+      settings,
+      stats,
+      startTime
+    );
   } catch (error) {
     console.error(error);
     return entry;
@@ -361,23 +392,38 @@ export function Program_nextHistoryRecord(
   return Program_nextHistoryRecordFromEvaluated(program, settings, stats, dayIndex);
 }
 
+// The canonical order of a day's exercises. `order` is not a position — it defaults to 0 and only carries a
+// value when the text disambiguates with `Squat[order]`, so this is document order with those markers floated
+// into place. Everything that needs a day's order goes through here rather than sorting for itself: a workout
+// reconciled mid-session has to end up in the same order as one freshly started from the same program.
+export function Program_getDayExercisesInOrder(
+  program: IEvaluatedProgram,
+  day: number
+): IPlannerProgramExerciseWithType[] {
+  const programDay = Program_getProgramDay(program, day);
+  return CollectionUtils_sortBy(programDay ? Program_getProgramDayUsedExercises(programDay) : [], "order");
+}
+
+export function Program_getDayExerciseKeys(program: IEvaluatedProgram, day: number): string[] {
+  return Program_getDayExercisesInOrder(program, day).map((e) => e.key);
+}
+
 export function Program_nextHistoryRecordFromEvaluated(
   program: IEvaluatedProgram,
   settings: ISettings,
   stats: IStats,
-  dayIndex?: number
+  dayIndex?: number,
+  startTime: number = Date.now()
 ): IHistoryRecord {
   const day = Math.max(1, Math.min(Program_numberOfDays(program), Math.max(1, (dayIndex || program.nextDay) ?? 0)));
   const dayData = Program_getDayData(program, day);
   const { week, dayInWeek } = dayData;
 
   const fullDayName = Program_getDayName(program, day);
-  const now = Date.now();
-  const programDay = Program_getProgramDay(program, day);
-  const dayExercises = programDay ? Program_getProgramDayUsedExercises(programDay) : [];
-  const sortedDayExercises = CollectionUtils_sortBy(dayExercises, "order");
+  const now = startTime;
+  const sortedDayExercises = Program_getDayExercisesInOrder(program, day);
   const entries = sortedDayExercises.map((exercise, i) => {
-    return Program_nextHistoryEntry(program, dayData, i, exercise, stats, settings);
+    return Program_nextHistoryEntry(program, dayData, i, exercise, stats, settings, startTime);
   });
   return {
     vtype: "progress",
@@ -443,19 +489,21 @@ export function Program_runExerciseFinishDayScript(
   otherStates: IByExercise<IProgramState>,
   programExercise: IPlannerProgramExercise,
   stats: IStats,
+  startTime: number,
   userPromptedStateVars?: IProgramState
 ): IEither<
   {
     state: IProgramState;
     bindings: IScriptBindings;
     updates: ILiftoscriptEvaluatorUpdate[];
-    prints: [number | IPercentage | IWeight][];
+    prints: string[];
   },
   string
 > {
   const script = PlannerProgramExercise_getProgressScript(programExercise) || "";
   const setVariationIndex = PlannerProgramExercise_currentEvaluatedSetVariationIndex(programExercise);
   const descriptionIndex = PlannerProgramExercise_currentDescriptionIndex(programExercise);
+  const exerciseVariationIndex = PlannerProgramExercise_currentExerciseVariationIndex(programExercise);
 
   const bindings = Progress_createScriptBindings(
     dayData,
@@ -465,23 +513,29 @@ export function Program_runExerciseFinishDayScript(
     Stats_getCurrentMovingAverageBodyweight(stats, settings),
     undefined,
     setVariationIndex + 1,
-    descriptionIndex + 1
+    descriptionIndex + 1,
+    exerciseVariationIndex + 1,
+    programExercise.label
   );
   const fns = Progress_createScriptFunctions(settings);
   let updates: ILiftoscriptEvaluatorUpdate[] = [];
   const newState: IProgramState = ObjectUtils_clone({ ...state, ...userPromptedStateVars });
 
-  const fnContext = { exerciseType: entry.exercise, unit: settings.units, prints: [] };
+  const fnContext: IScriptFnContext = {
+    exerciseType: entry.exercise,
+    ...Progress_scriptExerciseContext(entry, programExercise),
+    unit: settings.units,
+    prints: [],
+    random: LiftoscriptRandom_init(LiftoscriptRandom_seed(startTime, programExercise.key, { kind: "finish" })),
+  };
   try {
     const runner = new ScriptRunner(
       script,
       newState,
       ObjectUtils_clone(otherStates),
-      bindings,
-      fns,
+      { kind: "progress", mode: "planner", bindings, fns },
       settings.units,
-      fnContext,
-      "planner"
+      fnContext
     );
     runner.execute();
     updates = runner.getUpdates();
@@ -504,6 +558,7 @@ export function Program_runFinishDayScript(
   entry: IHistoryEntry,
   settings: ISettings,
   stats: IStats,
+  startTime: number,
   userPromptedStateVars?: IProgramState
 ): IEither<
   {
@@ -517,6 +572,7 @@ export function Program_runFinishDayScript(
   const state = PlannerProgramExercise_getState(programExercise);
   const setVariationIndex = PlannerProgramExercise_currentEvaluatedSetVariationIndex(programExercise);
   const descriptionIndex = PlannerProgramExercise_currentDescriptionIndex(programExercise);
+  const exerciseVariationIndex = PlannerProgramExercise_currentExerciseVariationIndex(programExercise);
   const bindings = Progress_createScriptBindings(
     dayData,
     entry,
@@ -525,7 +581,9 @@ export function Program_runFinishDayScript(
     Stats_getCurrentMovingAverageBodyweight(stats, settings),
     undefined,
     setVariationIndex + 1,
-    descriptionIndex + 1
+    descriptionIndex + 1,
+    exerciseVariationIndex + 1,
+    programExercise.label
   );
   const fns = Progress_createScriptFunctions(settings);
 
@@ -542,11 +600,15 @@ export function Program_runFinishDayScript(
       script,
       newState,
       otherStates,
-      bindings,
-      fns,
+      { kind: "progress", mode: "planner", bindings, fns },
       settings.units,
-      { exerciseType: programExercise.exerciseType, unit: settings.units, prints: [] },
-      "planner"
+      {
+        exerciseType: programExercise.exerciseType,
+        ...Progress_scriptExerciseContext(entry, programExercise),
+        unit: settings.units,
+        prints: [],
+        random: LiftoscriptRandom_init(LiftoscriptRandom_seed(startTime, programExercise.key, { kind: "finish" })),
+      }
     );
     runner.execute();
     updates = runner.getUpdates();
@@ -561,7 +623,8 @@ export function Program_runFinishDayScript(
   const diffOtherStates = ObjectUtils_keys(otherStates).reduce<IByTag<IProgramState>>((memo, key) => {
     if (!ObjectUtils_isEqual(otherStates[key], program.states[key])) {
       const diffState = ObjectUtils_keys(otherStates[key]).reduce<IProgramState>((memo2, key2) => {
-        if (!Weight_eq(otherStates[key][key2], program.states[key][key2])) {
+        const oldValue = program.states[key]?.[key2];
+        if (oldValue == null || !Weight_eq(otherStates[key][key2], oldValue)) {
           memo2[key2] = otherStates[key][key2];
         }
         return memo2;
@@ -586,9 +649,20 @@ export function Program_dayAverageTimeMs(program: IEvaluatedProgram, settings: I
 }
 
 export function Program_dayApproxTimeMs(programDay: IEvaluatedProgramDay, settings: ISettings): number {
-  return Program_getProgramDayUsedExercises(programDay).reduce((acc, e) => {
-    return acc + ProgramExercise_approxTimeMs(e, settings);
-  }, 0);
+  const exercises = Program_getProgramDayUsedExercises(programDay).map((e) => ({
+    superset: e.superset?.name,
+    isUnilateral: Exercise_getIsUnilateral(e.exerciseType, settings),
+    sets: (PlannerProgramExercise_currentEvaluatedSetVariation(e)?.sets ?? []).map((set) => ({
+      reps: set.maxrep,
+      timer: set.timer,
+      setTimer: set.setTimer,
+      auto: set.auto,
+    })),
+  }));
+  return WorkoutTimeEstimate_dayMs(exercises, {
+    rest: settings.timers.workout || 0,
+    superset: settings.timers.superset ?? undefined,
+  });
 }
 
 export function Program_getProgramExerciseForKeyAndShortDayData(
@@ -622,7 +696,8 @@ export function Program_runAllFinishDayScripts(
   program: IProgram,
   progress: IHistoryRecord,
   stats: IStats,
-  settings: ISettings
+  settings: ISettings,
+  onError?: IScriptErrorHandler
 ): { program: IProgram; exerciseData: IExerciseData } {
   const exerciseData: IExerciseData = {};
   const newEvaluatedProgram = Program_forceEvaluate(program, settings);
@@ -645,6 +720,7 @@ export function Program_runAllFinishDayScripts(
           entry,
           settings,
           stats,
+          progress.startTime,
           progress.userPromptedStateVars?.[programExercise.key]
         );
         if (newStateResult.success) {
@@ -668,7 +744,12 @@ export function Program_runAllFinishDayScripts(
             });
           }
         } else {
-          Dialog_alert(`There was an error executing progress script: ${newStateResult.error}`);
+          const message = `There was an error executing progress script: ${newStateResult.error}`;
+          if (onError) {
+            onError(message);
+          } else {
+            Dialog_alert(message);
+          }
         }
       }
     }
@@ -825,36 +906,41 @@ export function Program_getProgramExerciseByTypeWeekAndDay(
   return exercise;
 }
 
-export function Program_forceEvaluate(program: IProgram, settings: ISettings): IEvaluatedProgram {
-  const planner = program.planner;
-  if (!planner) {
-    return {
-      type: "evaluatedProgram",
-      id: program.id,
-      planner: {
-        vtype: "planner",
-        name: program.name,
-        weeks: [{ name: "Week 1", days: [{ name: "Day 1", exerciseText: "" }] }],
-      },
+function Program_emptyEvaluatedProgram(program: IProgram): IEvaluatedProgram {
+  return {
+    type: "evaluatedProgram",
+    id: program.id,
+    planner: {
+      vtype: "planner",
       name: program.name,
-      errors: [],
-      nextDay: program.nextDay,
-      weeks: [
-        {
-          name: "Week 1",
-          days: [
-            {
-              name: "Day 1",
-              dayData: { day: 1, week: 1, dayInWeek: 1 },
-              exercises: [],
-            },
-          ],
-        },
-      ],
-      states: {},
-    };
-  }
-  const { evaluatedWeeks } = PlannerEvaluator_forceEvaluate(program.planner!, settings);
+      weeks: [{ name: "Week 1", days: [{ name: "Day 1", exerciseText: "" }] }],
+    },
+    name: program.name,
+    errors: [],
+    nextDay: program.nextDay,
+    weeks: [
+      {
+        name: "Week 1",
+        days: [
+          {
+            name: "Day 1",
+            dayData: { day: 1, week: 1, dayInWeek: 1 },
+            exercises: [],
+          },
+        ],
+      },
+    ],
+    states: {},
+  };
+}
+
+// The half of an evaluation that comes from the planner alone. Split out because it is all some
+// surfaces need: an evaluated program's id, name and nextDay are fields it carries, not inputs to
+// working out what its weeks contain.
+function Program_buildWeeks(
+  planner: IPlannerProgram,
+  evaluatedWeeks: IPlannerEvalResult[][]
+): { weeks: IEvaluatedProgramWeek[]; errors: IEvaluatedProgramError[] } {
   let dayNum = 0;
   const errors: IEvaluatedProgramError[] = [];
   const weeks = planner.weeks.map((week, weekIndex) => {
@@ -880,25 +966,88 @@ export function Program_forceEvaluate(program: IProgram, settings: ISettings): I
     });
     return { name: week.name, description: week.description, days };
   });
+  return { weeks, errors };
+}
+
+// Evaluating a planner on its own, for surfaces that only ever have one. Planner in, weeks out —
+// no program required, because none of it is used to work them out.
+export function Program_evaluatePlannerWeeks(planner: IPlannerProgram, settings: ISettings): IEvaluatedProgramWeek[] {
+  const { evaluatedWeeks } = PlannerEvaluator_evaluate(planner, settings);
+  return Program_buildWeeks(planner, evaluatedWeeks).weeks;
+}
+
+// Which exercise a name refers to *in this planner*, for an action that has just built one and
+// needs the key that is valid in it. Resolved here rather than against whatever evaluation the
+// caller had lying around: that one predates the edit being folded in, so after a rename it
+// answers with a key the new planner no longer has — or with the wrong exercise entirely.
+//
+// Day-by-day, so a syntax error on one day costs only that day. A whole-document parse is
+// all-or-nothing, and using one here would take the action away from every line in the program
+// because of an unfinished one somewhere else.
+export function Program_findPlannerExercise(
+  planner: IPlannerProgram,
+  settings: ISettings,
+  fullName: string
+): IPlannerProgramExercise | undefined {
+  const key = PlannerKey_fromFullName(fullName, settings.exercises);
+  for (const week of Program_evaluatePlannerWeeks(planner, settings)) {
+    for (const day of week.days) {
+      const exercise = day.exercises.find((e) => e.key === key);
+      if (exercise != null) {
+        return exercise;
+      }
+    }
+  }
+  return undefined;
+}
+
+function Program_buildEvaluatedProgram(
+  program: IProgram,
+  planner: IPlannerProgram,
+  evaluatedWeeks: IPlannerEvalResult[][]
+): IEvaluatedProgram {
+  const { weeks, errors } = Program_buildWeeks(planner, evaluatedWeeks);
   const states: IByTag<IProgramState> = {};
   PP_iterate(evaluatedWeeks, (exercise) => {
     for (const tag of exercise.tags) {
       states[tag] = { ...states[tag], ...PlannerProgramExercise_getState(exercise) };
     }
   });
-  const result: IEvaluatedProgram = {
+  return {
     type: "evaluatedProgram",
     id: program.id,
     errors,
     planner,
     name: program.name,
     nextDay: program.nextDay,
-    weeks: weeks,
+    weeks,
     states,
   };
-  // console.log("Program text", PlannerProgram.generateFullText(program.planner?.weeks || []));
-  return result;
 }
+
+export function Program_forceEvaluate(program: IProgram, settings: ISettings): IEvaluatedProgram {
+  const planner = program.planner;
+  if (!planner) {
+    return Program_emptyEvaluatedProgram(program);
+  }
+  const { evaluatedWeeks } = PlannerEvaluator_forceEvaluate(planner, settings);
+  return Program_buildEvaluatedProgram(program, planner, evaluatedWeeks);
+}
+
+// Reuses the content-memoized planner evaluation that the edit screen already computed for its render,
+// so edit dispatches don't re-parse the whole program. The planner evaluation may be cached/shared, so
+// callers that mutate the returned exercises MUST clone first. Not interchangeable with Program_forceEvaluate,
+// which guarantees a fresh recompute.
+function Program_evaluateCachedPlannerImpl(program: IProgram, settings: ISettings): IEvaluatedProgram {
+  const planner = program.planner;
+  if (!planner) {
+    return Program_emptyEvaluatedProgram(program);
+  }
+  const { evaluatedWeeks } = PlannerEvaluator_evaluate(planner, settings);
+  return Program_buildEvaluatedProgram(program, planner, evaluatedWeeks);
+}
+
+export const Program_evaluateCachedPlanner = memoize(Program_evaluateCachedPlannerImpl, { maxSize: 10 });
 
 export function Program_getNumberOfExerciseInstances(program: IEvaluatedProgram, exerciseKey: string): number {
   let count = 0;
@@ -1151,14 +1300,8 @@ export function Program_nextDay(program: IEvaluatedProgram, day?: number): numbe
   return isNaN(nd) ? 1 : nd;
 }
 
-export function Program_editAction(
-  dispatch: IDispatch,
-  program: IProgram,
-  dayData?: IDayData,
-  key?: string,
-  opts?: INavigateOpts
-): void {
-  const plannerState = EditProgram_initPlannerState(program.id, program, dayData, key);
+export function Program_editAction(dispatch: IDispatch, program: IProgram, opts?: INavigateOpts): void {
+  const plannerState = EditProgram_initPlannerState(program.id, program);
   updateState(
     dispatch,
     [lb<IState>().p("editProgramStates").p(program.id).record(plannerState)],
@@ -1248,9 +1391,6 @@ export function Program_create(name: string, id?: string): IProgram {
     days: [{ id: UidFactory_generateUid(8), name: "Day 1", exercises: [] }],
     exercises: [],
     tags: [],
-    deletedDays: [],
-    deletedWeeks: [],
-    deletedExercises: [],
     clonedAt: Date.now(),
   };
 }
@@ -1266,36 +1406,6 @@ export function Program_isChanged(aProgram: IProgram, bProgram: IProgram): boole
     });
   }
   return false;
-}
-
-export function Program_mergePrograms(
-  oldProgram: IProgram,
-  newProgram: IProgram,
-  enforceNew: boolean = false
-): IProgram {
-  const deletedWeeks = new Set([...(oldProgram.deletedWeeks || []), ...(newProgram.deletedWeeks || [])]);
-  const deletedDays = new Set([...(oldProgram.deletedDays || []), ...(newProgram.deletedDays || [])]);
-  const deletedExercises = new Set([...(oldProgram.deletedExercises || []), ...(newProgram.deletedExercises || [])]);
-  return {
-    vtype: "program",
-    id: newProgram.id,
-    name: newProgram.name,
-    description: newProgram.description,
-    url: newProgram.url,
-    author: newProgram.author,
-    nextDay: newProgram.nextDay,
-    days: newProgram.days,
-    deletedDays: Array.from(deletedDays),
-    weeks: newProgram.weeks,
-    deletedWeeks: Array.from(deletedWeeks),
-    isMultiweek: newProgram.isMultiweek,
-    tags: newProgram.tags,
-    shortDescription: newProgram.shortDescription,
-    exercises: newProgram.exercises,
-    deletedExercises: Array.from(deletedExercises),
-    clonedAt: newProgram.clonedAt || oldProgram.clonedAt,
-    planner: newProgram.planner,
-  };
 }
 
 export async function Program_toUrl(
@@ -1388,6 +1498,56 @@ export function Program_addDayFromHistoryRecord(
     planner: newPlanner,
   };
   return { program: newProgram, dayData: newDayData };
+}
+
+export function Program_getReuseSetsCandidates(
+  key: string,
+  evaluatedProgram: IEvaluatedProgram,
+  dayData: Required<IDayData>
+): Record<string, IReuseCandidate> {
+  const result: Record<string, IReuseCandidate> = {};
+  PP_iterate2(evaluatedProgram.weeks, (exercise, weekIndex, dayInWeekIndex) => {
+    if (
+      exercise.key === key &&
+      ((dayData.week === weekIndex + 1 && dayData.dayInWeek === dayInWeekIndex + 1) || exercise.isRepeat)
+    ) {
+      return;
+    }
+    if (exercise.reuse != null || exercise.progress?.reuse != null || exercise.update?.reuse != null) {
+      return;
+    }
+    let reuseSetCandidate = result[exercise.key];
+    if (!reuseSetCandidate) {
+      reuseSetCandidate = {
+        exercise,
+        weekAndDays: {},
+      };
+      result[exercise.key] = reuseSetCandidate;
+    }
+    reuseSetCandidate.weekAndDays[weekIndex + 1] = reuseSetCandidate.weekAndDays[weekIndex + 1] || new Set<number>();
+    reuseSetCandidate.weekAndDays[weekIndex + 1].add(dayInWeekIndex + 1);
+  });
+  return result;
+}
+
+export function Program_getScriptReuseCandidates(
+  key: string,
+  notused: boolean,
+  evaluatedProgram: IEvaluatedProgram,
+  type: "progress" | "update"
+): string[] {
+  const result: Record<string, string> = {};
+  PP_iterate2(evaluatedProgram.weeks, (exercise) => {
+    if (exercise.key === key) {
+      return;
+    }
+    const script = type === "progress" ? exercise.progress : exercise.update;
+    if (!script || script.type !== "custom" || (!(!notused && exercise.notused) && script.reuse)) {
+      return;
+    }
+    result[exercise.fullName] = exercise.fullName;
+  });
+  return Object.keys(result);
 }
 
 export function Program_getReusingSetsExercises(
@@ -1528,6 +1688,45 @@ export function Program_getDiffVars(
     diffVars[keyStr] = `${value.op !== "=" ? `${value.op} ` : ""}${Weight_printOrNumber(value.value)}`;
   }
   return diffVars;
+}
+
+export interface IProgressStateChanges {
+  diffState: Record<string, string | undefined>;
+  diffVars: Record<string, string | undefined>;
+  prints: string[];
+}
+
+export function Program_computeProgressStateChanges(
+  entry: IHistoryEntry,
+  dayData: IDayData,
+  settings: ISettings,
+  programExercise: IPlannerProgramExercise,
+  program: IEvaluatedProgram,
+  stats: IStats,
+  startTime: number,
+  userPromptedStateVars?: IProgramState
+): IProgressStateChanges | undefined {
+  const state = PlannerProgramExercise_getState(programExercise);
+  const result = Program_runExerciseFinishDayScript(
+    entry,
+    dayData,
+    settings,
+    state,
+    program.states,
+    programExercise,
+    stats,
+    startTime,
+    userPromptedStateVars
+  );
+  if (!result.success) {
+    return undefined;
+  }
+  const { state: newState, updates, bindings } = result.data;
+  return {
+    diffState: Program_getDiffState(state, newState, settings.units),
+    diffVars: Program_getDiffVars(entry, updates, bindings, settings),
+    prints: result.data.prints,
+  };
 }
 
 export function Program_getEvaluatedProgramFromState(state: IState): IEvaluatedProgram | undefined {

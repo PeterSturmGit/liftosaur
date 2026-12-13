@@ -1,6 +1,5 @@
 import { JSX, ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { View, StyleProp, ViewStyle } from "react-native";
-import { SendMessage_isIosOrAndroid } from "../utils/sendMessage";
 
 function targetIsInsideGraphLegend(target: Node): boolean {
   let el: Node | null = target;
@@ -22,6 +21,8 @@ export interface ILineChartGesturesArgs {
   setCursorAtPx: (xPx: number) => number | null;
   clearCursor: () => void;
   isInteractive?: boolean;
+  // Never call this from mousemove — the crosshair follows a plain hover.
+  onInteract?: () => void;
 }
 
 export interface ILineChartGesturesResult {
@@ -54,8 +55,6 @@ export function useLineChartGestures(args: ILineChartGesturesArgs): ILineChartGe
       return;
     }
 
-    const isWebview = SendMessage_isIosOrAndroid();
-
     let dragStart: { clientX: number; xMin: number; xMax: number; moved: boolean } | null = null;
 
     const updateCursorAtClient = (clientX: number): number | null => {
@@ -68,6 +67,7 @@ export function useLineChartGestures(args: ILineChartGesturesArgs): ILineChartGe
       if (e.button !== 0) {
         return;
       }
+      argsRef.current.onInteract?.();
       const v = argsRef.current.viewport;
       dragStart = { clientX: e.clientX, xMin: v.xMin, xMax: v.xMax, moved: false };
       e.preventDefault();
@@ -117,6 +117,7 @@ export function useLineChartGestures(args: ILineChartGesturesArgs): ILineChartGe
       if (!frozenRef.current) {
         return;
       }
+      argsRef.current.onInteract?.();
       e.preventDefault();
       const rect = node.getBoundingClientRect();
       const focalX = e.clientX - rect.left;
@@ -151,6 +152,7 @@ export function useLineChartGestures(args: ILineChartGesturesArgs): ILineChartGe
 
     const onDblClick = (e: MouseEvent): void => {
       e.preventDefault();
+      argsRef.current.onInteract?.();
       argsRef.current.resetViewport();
       setFrozen(false);
     };
@@ -182,6 +184,7 @@ export function useLineChartGestures(args: ILineChartGesturesArgs): ILineChartGe
 
     const onTouchStart = (e: TouchEvent): void => {
       if (e.touches.length === 2) {
+        argsRef.current.onInteract?.();
         e.preventDefault();
         const a = e.touches[0];
         const b = e.touches[1];
@@ -215,6 +218,7 @@ export function useLineChartGestures(args: ILineChartGesturesArgs): ILineChartGe
           }
           session.active = true;
           session.timer = null;
+          argsRef.current.onInteract?.();
           const rect = node.getBoundingClientRect();
           argsRef.current.setCursorAtPx(session.startX - rect.left);
         }, SCRUB_HOLD_MS);
@@ -280,9 +284,7 @@ export function useLineChartGestures(args: ILineChartGesturesArgs): ILineChartGe
         cancelScrubTimer();
         scrub = null;
         singleTap = null;
-        if (!isWebview) {
-          setFrozen(true);
-        }
+        setFrozen(true);
         return;
       }
       if (scrub && !scrub.active) {
@@ -300,11 +302,9 @@ export function useLineChartGestures(args: ILineChartGesturesArgs): ILineChartGe
             setFrozen(false);
             lastTapTime = 0;
           } else {
-            if (!isWebview) {
-              const idx = argsRef.current.setCursorAtPx(xPx);
-              if (idx != null) {
-                setFrozen(true);
-              }
+            const idx = argsRef.current.setCursorAtPx(xPx);
+            if (idx != null) {
+              setFrozen(true);
             }
             lastTapTime = now;
             lastTapX = singleTap.startX;

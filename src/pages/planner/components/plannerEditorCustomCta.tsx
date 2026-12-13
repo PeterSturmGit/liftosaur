@@ -2,17 +2,19 @@ import type { JSX } from "react";
 import { lb } from "lens-shmens";
 import { ILensDispatch } from "../../../utils/useLensReducer";
 import { IPlannerState } from "../models/types";
+import type { IEditorError } from "../../../editorTypes";
+import { PlannerCustomExerciseCta_open } from "../models/plannerCustomExerciseCta";
 
 interface IPlannerEditorCustomCtaProps {
-  err: string;
+  err: IEditorError;
   dispatch: ILensDispatch<IPlannerState>;
   isInvertedColors?: boolean;
 }
 
 export function PlannerEditorCustomCta(props: IPlannerEditorCustomCtaProps): JSX.Element {
-  const match = props.err.match(/Unknown exercise ([^\(]+)/);
-  if (match) {
-    const customExerciseName = match[1].trim();
+  const details = props.err.details;
+  if (details.type === "unknownExercise") {
+    const customExerciseName = details.data.name;
     return (
       <button
         className={`${
@@ -22,18 +24,8 @@ export function PlannerEditorCustomCta(props: IPlannerEditorCustomCtaProps): JSX
           props.dispatch(
             lb<IPlannerState>()
               .p("ui")
-              .p("modalExercise")
-              .record({
-                focusedExercise: {
-                  weekIndex: 0,
-                  dayIndex: 0,
-                  exerciseLine: 0,
-                },
-                types: [],
-                muscleGroups: [],
-                customExerciseName,
-              }),
-            "Open custom exercise modal"
+              .recordModify((ui) => PlannerCustomExerciseCta_open(ui, customExerciseName)),
+            "Open custom exercise picker"
           );
         }}
       >

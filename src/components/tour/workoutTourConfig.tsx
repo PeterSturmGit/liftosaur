@@ -1,4 +1,5 @@
-import { View, Text } from "react-native";
+import { View } from "react-native";
+import { TextRaw as Text } from "../primitives/text";
 import { ITourConfig } from "./tourTypes";
 import {
   Program_isEmpty,
@@ -13,7 +14,7 @@ import {
 import { Progress_getCurrentProgress } from "../../models/progress";
 import { getCurrentScreenData } from "../../navigation/navigationService";
 import { Weight_eqNull } from "../../models/weight";
-import { IconKebab } from "../icons/iconKebab";
+import { IconCog2 } from "../icons/iconCog2";
 import { Reps_isFinished } from "../../models/set";
 import { PlannerProgramExercise_getState } from "../../pages/planner/models/plannerProgramExercise";
 import { ObjectUtils_isNotEmpty } from "../../utils/object";
@@ -55,7 +56,8 @@ export const workoutTourConfig: ITourConfig = {
           </Text>
           <Text className={paraCn}>
             Changes you make during a workout (e.g. going heavier or less reps) are just for today - they don't change
-            the program.
+            the program. If you lift a different weight, tap <Text className="font-bold">Update program…</Text> under
+            the set to change the program too.
           </Text>
         </>
       ),
@@ -90,8 +92,9 @@ export const workoutTourConfig: ITourConfig = {
       content: () => (
         <>
           <Text className={`mb-2 ${paraCn}`}>
-            You can <Text className="font-bold">swipe left</Text> on any set to change its{" "}
-            <Text className="font-bold">target</Text> reps and weight, or to delete it.
+            <Text className="font-bold">Tap a set</Text> to expand it, then tap the{" "}
+            <Text className="font-bold">pencil</Text> to change its <Text className="font-bold">target</Text> reps and
+            weight, or to delete it.
           </Text>
           <Text className={paraCn}>
             These changes only affect <Text className="font-bold">this workout</Text> - they won't modify your program.
@@ -149,7 +152,7 @@ export const workoutTourConfig: ITourConfig = {
       dino: "firstworkouttourequipment.png",
       condition: (state) => {
         const progress = Progress_getCurrentProgress(state);
-        const currentEntry = progress?.entries[progress.ui?.currentEntryIndex ?? 0];
+        const currentEntry = progress?.entries[progress.currentEntryIndex ?? 0];
         return currentEntry?.sets.some((w) => !Weight_eqNull(w.originalWeight, w.weight)) || false;
       },
       content: () => (
@@ -171,7 +174,7 @@ export const workoutTourConfig: ITourConfig = {
             <Text className={paraCn}>Want to tweak the exercise in the program? Tap the </Text>
           </View>
           <View className="inline-block mx-1">
-            <IconKebab />
+            <IconCog2 size={18} />
           </View>
           <Text className={`${paraCn} font-bold`}>menu</Text>
           <Text className={paraCn}> and select </Text>
@@ -193,7 +196,7 @@ export const workoutTourConfig: ITourConfig = {
         if (!program) {
           return false;
         }
-        const entry = progress.entries[progress.ui?.currentEntryIndex ?? 0];
+        const entry = progress.entries[progress.currentEntryIndex ?? 0];
         const isFinished = Reps_isFinished(entry.sets);
         if (!isFinished) {
           return false;
@@ -217,6 +220,7 @@ export const workoutTourConfig: ITourConfig = {
           program.states,
           programExercise,
           state.storage.stats,
+          progress.startTime,
           userPromptedStateVars
         );
         if (result.success) {

@@ -39,6 +39,12 @@ export class EventDao {
         numDays: p.planner?.weeks.reduce((acc, w) => acc + w.days.length, 0),
       };
     });
+    if (storageUpdate.storage?.dashboards != null) {
+      preparedStorageUpdate.storage = {
+        ...storageUpdate.storage,
+        dashboards: storageUpdate.storage.dashboards.map((d) => ({ id: d.id, name: d.name, length: d.text.length })),
+      };
+    }
     return JSON.stringify(preparedStorageUpdate);
   }
 
@@ -59,6 +65,20 @@ export class EventDao {
     await this.di.dynamo.batchPut({
       tableName: eventsTableNames[env].events,
       items: events.map((event) => ({ ...event, ttl: Math.floor(Date.now() / 1000) + 60 * 60 * 24 * 30 })),
+    });
+  }
+
+  public async removeAllForUser(userId: string): Promise<void> {
+    const env = Utils_getEnv();
+    const events = await this.getByUserId(userId);
+    // (userId, timestamp) is the primary key, and DynamoDB rejects a batch containing duplicate keys.
+    const timestamps = Array.from(new Set(events.map((e) => e.timestamp)));
+    if (timestamps.length === 0) {
+      return;
+    }
+    await this.di.dynamo.batchDelete({
+      tableName: eventsTableNames[env].events,
+      keys: timestamps.map((timestamp) => ({ userId, timestamp })),
     });
   }
 

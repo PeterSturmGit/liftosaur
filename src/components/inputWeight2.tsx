@@ -10,14 +10,13 @@ import {
   Weight_increment,
   Weight_decrement,
   Weight_buildAny,
-  Weight_calculatePlates,
-  Weight_eq,
-  Weight_formatOneSide,
 } from "../models/weight";
 import { IconBarbellSide } from "./icons/iconBarbellSide";
 import { Tailwind_colors } from "../utils/tailwindConfig";
 import { Subscriptions_hasSubscription } from "../utils/subscriptions";
 import { Equipment_getUnitOrDefaultForExerciseType } from "../models/equipment";
+import { WorkoutSetPlates_picture } from "../utils/workoutSetPlates";
+import { EquipmentLoadPicture } from "./equipmentLoadPicture";
 
 interface IInputWeight2Props {
   value: IWeight | IPercentage | undefined;
@@ -26,7 +25,11 @@ interface IInputWeight2Props {
   min?: number;
   autowidth?: boolean;
   width?: number;
+  size?: "md" | "lg";
+  fill?: boolean;
+  fillFlex?: number;
   showUnitInside?: boolean;
+  showUnitInCorner?: boolean;
   placeholder?: string;
   exerciseType?: IExerciseType;
   units?: (IUnit | IPercentageUnit)[];
@@ -38,6 +41,7 @@ interface IInputWeight2Props {
   onInput?: (value: IWeight | IPercentage | undefined) => void;
   subscription?: ISubscription;
   tabIndex?: number;
+  tabStop?: boolean;
   inputCommitMode?: IInputCommitMode;
   inputDebounceMs?: number;
   "data-testid"?: string;
@@ -160,10 +164,13 @@ function InputWeight2Inner(props: IInputWeight2Props): JSX.Element {
   }, [showPlates, evaluatedWeight, props.settings, props.exerciseType, props.addOn]);
 
   return (
-    <View>
+    <View style={props.fill ? { flex: props.fillFlex ?? 1 } : undefined}>
       <InputNumber2
         width={props.width}
+        size={props.size}
+        fill={props.fill}
         tabIndex={props.tabIndex}
+        tabStop={props.tabStop}
         placeholder={props.placeholder}
         after={props.after}
         autowidth={props.autowidth}
@@ -180,6 +187,7 @@ function InputWeight2Inner(props: IInputWeight2Props): JSX.Element {
         enableUnits={props.units}
         selectedUnit={unit}
         showUnitInside={props.showUnitInside}
+        cornerLabel={props.showUnitInCorner ? unit : undefined}
         onChangeUnits={onChangeUnits}
         enableCalculator={true}
         inputCommitMode={props.inputCommitMode}
@@ -198,31 +206,25 @@ interface IPlatesCalculatorProps {
   weight: IWeight;
   settings: ISettings;
   exerciseType: IExerciseType;
+  isWarmup?: boolean;
 }
 
-const PlatesCalculator = memo(function PlatesCalculator(props: IPlatesCalculatorProps): JSX.Element {
-  const { plates, totalWeight: weight } = Weight_calculatePlates(
-    props.weight,
-    props.settings,
-    props.weight.unit,
-    props.exerciseType
-  );
+export const PlatesCalculator = memo(function PlatesCalculator(props: IPlatesCalculatorProps): JSX.Element {
+  const picture = WorkoutSetPlates_picture(props.weight, props.settings, props.exerciseType, !!props.isWarmup);
   return (
     <View className="flex-row items-center w-full gap-1">
       <View>
         <IconBarbellSide size={13} color={Tailwind_colors().blue[400]} />
       </View>
-      <View>
-        <Text className="text-xs text-text-secondary">
-          Plates:{" "}
-          <Text
-            className={`text-xs font-semibold ${Weight_eq(weight, props.weight) ? "text-text-primary" : "text-text-error"}`}
-            data-testid="plates-list"
-            testID="plates-list"
-          >
-            {plates.length > 0 ? Weight_formatOneSide(props.settings, plates, props.exerciseType) : "None"}
+      <Text className="text-xs text-text-secondary">Plates:</Text>
+      <View className="flex-1">
+        {picture != null ? (
+          <EquipmentLoadPicture picture={picture} size="sm" testID="plates-list" highlightMismatch={true} />
+        ) : (
+          <Text className="text-xs font-semibold text-text-primary" data-testid="plates-list" testID="plates-list">
+            None
           </Text>
-        </Text>
+        )}
       </View>
     </View>
   );

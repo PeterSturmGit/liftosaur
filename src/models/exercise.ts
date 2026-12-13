@@ -1,11 +1,10 @@
 import { ObjectUtils_keys, ObjectUtils_values, ObjectUtils_filter } from "../utils/object";
-import { Weight_build, Weight_gt, Weight_multiply, Weight_roundConvertTo, Weight_convertTo } from "./weight";
+import { Weight_build, Weight_convertTo } from "./weight";
 import {
   IExerciseId,
   IEquipment,
   IBarKey,
   IWeight,
-  ISet,
   IExerciseType,
   equipments,
   ISettings,
@@ -1679,6 +1678,330 @@ export const allExercisesList: Record<IExerciseId, IExercise> = {
     startingWeightLb: { value: 105, unit: "lb" },
     startingWeightKg: { value: 47.5, unit: "kg" },
   },
+  wallPushup: {
+    id: "wallPushup",
+    name: "Wall Push Up",
+    defaultWarmup: 10,
+    defaultEquipment: "bodyweight",
+    types: ["upper", "push"],
+    startingWeightLb: { value: 0, unit: "lb" },
+    startingWeightKg: { value: 0, unit: "kg" },
+  },
+  inclinePushup: {
+    id: "inclinePushup",
+    name: "Incline Push Up",
+    defaultWarmup: 10,
+    defaultEquipment: "bodyweight",
+    types: ["upper", "push"],
+    startingWeightLb: { value: 0, unit: "lb" },
+    startingWeightKg: { value: 0, unit: "kg" },
+  },
+  kneePushup: {
+    id: "kneePushup",
+    name: "Knee Push Up",
+    defaultWarmup: 10,
+    defaultEquipment: "bodyweight",
+    types: ["upper", "push"],
+    startingWeightLb: { value: 0, unit: "lb" },
+    startingWeightKg: { value: 0, unit: "kg" },
+  },
+  diamondPushup: {
+    id: "diamondPushup",
+    name: "Diamond Push Up",
+    defaultWarmup: 10,
+    defaultEquipment: "bodyweight",
+    types: ["upper", "push"],
+    startingWeightLb: { value: 0, unit: "lb" },
+    startingWeightKg: { value: 0, unit: "kg" },
+  },
+  pseudoPlanchePushup: {
+    id: "pseudoPlanchePushup",
+    name: "Pseudo Planche Push Up",
+    defaultWarmup: 10,
+    defaultEquipment: "bodyweight",
+    types: ["upper", "push"],
+    startingWeightLb: { value: 0, unit: "lb" },
+    startingWeightKg: { value: 0, unit: "kg" },
+  },
+  pikePushup: {
+    id: "pikePushup",
+    name: "Pike Push Up",
+    defaultWarmup: 10,
+    defaultEquipment: "bodyweight",
+    types: ["upper", "push"],
+    startingWeightLb: { value: 0, unit: "lb" },
+    startingWeightKg: { value: 0, unit: "kg" },
+  },
+  ringDip: {
+    id: "ringDip",
+    name: "Ring Dip",
+    defaultWarmup: 10,
+    defaultEquipment: "bodyweight",
+    types: ["upper", "push"],
+    startingWeightLb: { value: 0, unit: "lb" },
+    startingWeightKg: { value: 0, unit: "kg" },
+  },
+  negativeDip: {
+    id: "negativeDip",
+    name: "Negative Dip",
+    defaultWarmup: 10,
+    defaultEquipment: "bodyweight",
+    types: ["upper", "push"],
+    startingWeightLb: { value: 0, unit: "lb" },
+    startingWeightKg: { value: 0, unit: "kg" },
+  },
+  verticalRow: {
+    id: "verticalRow",
+    name: "Vertical Row",
+    defaultWarmup: 10,
+    defaultEquipment: "bodyweight",
+    types: ["upper", "pull"],
+    startingWeightLb: { value: 0, unit: "lb" },
+    startingWeightKg: { value: 0, unit: "kg" },
+  },
+  wideRow: {
+    id: "wideRow",
+    name: "Wide Row",
+    defaultWarmup: 10,
+    defaultEquipment: "bodyweight",
+    types: ["upper", "pull"],
+    startingWeightLb: { value: 0, unit: "lb" },
+    startingWeightKg: { value: 0, unit: "kg" },
+  },
+  ringRow: {
+    id: "ringRow",
+    name: "Ring Row",
+    defaultWarmup: 10,
+    defaultEquipment: "bodyweight",
+    types: ["upper", "pull"],
+    startingWeightLb: { value: 0, unit: "lb" },
+    startingWeightKg: { value: 0, unit: "kg" },
+  },
+  tuckFrontLeverRow: {
+    id: "tuckFrontLeverRow",
+    name: "Tuck Front Lever Row",
+    defaultWarmup: 10,
+    defaultEquipment: "bodyweight",
+    types: ["upper", "pull"],
+    startingWeightLb: { value: 0, unit: "lb" },
+    startingWeightKg: { value: 0, unit: "kg" },
+  },
+  frontLeverRow: {
+    id: "frontLeverRow",
+    name: "Front Lever Row",
+    defaultWarmup: 10,
+    defaultEquipment: "bodyweight",
+    types: ["upper", "pull"],
+    startingWeightLb: { value: 0, unit: "lb" },
+    startingWeightKg: { value: 0, unit: "kg" },
+  },
+  scapularPullUp: {
+    id: "scapularPullUp",
+    name: "Scapular Pull Up",
+    defaultWarmup: 10,
+    defaultEquipment: "bodyweight",
+    types: ["upper", "pull"],
+    startingWeightLb: { value: 0, unit: "lb" },
+    startingWeightKg: { value: 0, unit: "kg" },
+  },
+  deadHang: {
+    id: "deadHang",
+    name: "Dead Hang",
+    defaultWarmup: 10,
+    defaultEquipment: "bodyweight",
+    types: ["upper", "pull"],
+    startingWeightLb: { value: 0, unit: "lb" },
+    startingWeightKg: { value: 0, unit: "kg" },
+  },
+  negativePullup: {
+    id: "negativePullup",
+    name: "Negative Pull Up",
+    defaultWarmup: 10,
+    defaultEquipment: "bodyweight",
+    types: ["upper", "pull"],
+    startingWeightLb: { value: 0, unit: "lb" },
+    startingWeightKg: { value: 0, unit: "kg" },
+  },
+  assistedSquat: {
+    id: "assistedSquat",
+    name: "Assisted Squat",
+    defaultWarmup: 10,
+    defaultEquipment: "bodyweight",
+    types: ["lower", "legs"],
+    startingWeightLb: { value: 0, unit: "lb" },
+    startingWeightKg: { value: 0, unit: "kg" },
+  },
+  shrimpSquat: {
+    id: "shrimpSquat",
+    name: "Shrimp Squat",
+    defaultWarmup: 10,
+    defaultEquipment: "bodyweight",
+    types: ["lower", "legs"],
+    startingWeightLb: { value: 0, unit: "lb" },
+    startingWeightKg: { value: 0, unit: "kg" },
+  },
+  nordicCurl: {
+    id: "nordicCurl",
+    name: "Nordic Curl",
+    defaultWarmup: 10,
+    defaultEquipment: "bodyweight",
+    types: ["lower", "legs"],
+    startingWeightLb: { value: 0, unit: "lb" },
+    startingWeightKg: { value: 0, unit: "kg" },
+  },
+  handstand: {
+    id: "handstand",
+    name: "Handstand",
+    defaultWarmup: 10,
+    defaultEquipment: "bodyweight",
+    types: ["upper", "push"],
+    startingWeightLb: { value: 0, unit: "lb" },
+    startingWeightKg: { value: 0, unit: "kg" },
+  },
+  wallHandstand: {
+    id: "wallHandstand",
+    name: "Wall Handstand",
+    defaultWarmup: 10,
+    defaultEquipment: "bodyweight",
+    types: ["upper", "push"],
+    startingWeightLb: { value: 0, unit: "lb" },
+    startingWeightKg: { value: 0, unit: "kg" },
+  },
+  crowPose: {
+    id: "crowPose",
+    name: "Crow Pose",
+    defaultWarmup: 10,
+    defaultEquipment: "bodyweight",
+    types: ["upper", "push"],
+    startingWeightLb: { value: 0, unit: "lb" },
+    startingWeightKg: { value: 0, unit: "kg" },
+  },
+  dragonFlag: {
+    id: "dragonFlag",
+    name: "Dragon Flag",
+    defaultWarmup: 10,
+    defaultEquipment: "bodyweight",
+    types: ["core"],
+    startingWeightLb: { value: 0, unit: "lb" },
+    startingWeightKg: { value: 0, unit: "kg" },
+  },
+  copenhagenPlank: {
+    id: "copenhagenPlank",
+    name: "Copenhagen Plank",
+    defaultWarmup: 10,
+    defaultEquipment: "bodyweight",
+    types: ["core"],
+    startingWeightLb: { value: 0, unit: "lb" },
+    startingWeightKg: { value: 0, unit: "kg" },
+  },
+  hangingKneeRaise: {
+    id: "hangingKneeRaise",
+    name: "Hanging Knee Raise",
+    defaultWarmup: 10,
+    defaultEquipment: "bodyweight",
+    types: ["core"],
+    startingWeightLb: { value: 0, unit: "lb" },
+    startingWeightKg: { value: 0, unit: "kg" },
+  },
+  archHang: {
+    id: "archHang",
+    name: "Arch Hang",
+    defaultWarmup: 10,
+    defaultEquipment: "bodyweight",
+    types: ["upper", "pull"],
+    startingWeightLb: { value: 0, unit: "lb" },
+    startingWeightKg: { value: 0, unit: "kg" },
+  },
+  supportHold: {
+    id: "supportHold",
+    name: "Support Hold",
+    defaultWarmup: 10,
+    defaultEquipment: "bodyweight",
+    types: ["upper", "push"],
+    startingWeightLb: { value: 0, unit: "lb" },
+    startingWeightKg: { value: 0, unit: "kg" },
+  },
+  pallofPress: {
+    id: "pallofPress",
+    name: "Pallof Press",
+    defaultWarmup: 10,
+    defaultEquipment: "band",
+    types: ["core"],
+    startingWeightLb: { value: 0, unit: "lb" },
+    startingWeightKg: { value: 0, unit: "kg" },
+  },
+  renegadeRow: {
+    id: "renegadeRow",
+    name: "Renegade Row",
+    defaultWarmup: 10,
+    defaultEquipment: "dumbbell",
+    types: ["upper", "pull", "core"],
+    startingWeightLb: { value: 20, unit: "lb" },
+    startingWeightKg: { value: 10, unit: "kg" },
+  },
+  ringAbRollout: {
+    id: "ringAbRollout",
+    name: "Ring Ab Rollout",
+    defaultWarmup: 10,
+    defaultEquipment: "bodyweight",
+    types: ["core"],
+    startingWeightLb: { value: 0, unit: "lb" },
+    startingWeightKg: { value: 0, unit: "kg" },
+  },
+  kneelingRingAbRollout: {
+    id: "kneelingRingAbRollout",
+    name: "Kneeling Ring Ab Rollout",
+    defaultWarmup: 10,
+    defaultEquipment: "bodyweight",
+    types: ["core"],
+    startingWeightLb: { value: 0, unit: "lb" },
+    startingWeightKg: { value: 0, unit: "kg" },
+  },
+  archerPullUp: {
+    id: "archerPullUp",
+    name: "Archer Pull Up",
+    defaultWarmup: 10,
+    defaultEquipment: "bodyweight",
+    types: ["upper", "pull"],
+    startingWeightLb: { value: 0, unit: "lb" },
+    startingWeightKg: { value: 0, unit: "kg" },
+  },
+  skinTheCat: {
+    id: "skinTheCat",
+    name: "Skin the Cat",
+    defaultWarmup: 10,
+    defaultEquipment: "bodyweight",
+    types: ["upper", "pull", "core"],
+    startingWeightLb: { value: 0, unit: "lb" },
+    startingWeightKg: { value: 0, unit: "kg" },
+  },
+  hollowBodyHold: {
+    id: "hollowBodyHold",
+    name: "Hollow Body Hold",
+    defaultWarmup: 10,
+    defaultEquipment: "bodyweight",
+    types: ["core"],
+    startingWeightLb: { value: 0, unit: "lb" },
+    startingWeightKg: { value: 0, unit: "kg" },
+  },
+  deadBug: {
+    id: "deadBug",
+    name: "Dead Bug",
+    defaultWarmup: 10,
+    defaultEquipment: "bodyweight",
+    types: ["core"],
+    startingWeightLb: { value: 0, unit: "lb" },
+    startingWeightKg: { value: 0, unit: "kg" },
+  },
+  shoulderPassThrough: {
+    id: "shoulderPassThrough",
+    name: "Shoulder Pass Through",
+    defaultWarmup: 10,
+    defaultEquipment: "band",
+    types: ["upper"],
+    startingWeightLb: { value: 0, unit: "lb" },
+    startingWeightKg: { value: 0, unit: "kg" },
+  },
 };
 
 const nameToIdMapping = ObjectUtils_keys(allExercisesList).reduce<Partial<Record<string, IExerciseId>>>(
@@ -2371,7 +2694,7 @@ export const metadata: Record<IExerciseId, IMetaExercises> = {
       "Teres Minor",
     ],
     bodyParts: ["Back"],
-    sortedEquipment: ["barbell", "dumbbell"],
+    sortedEquipment: ["barbell", "bodyweight", "dumbbell"],
   },
   invertedRow: {
     targetMuscles: ["Latissimus Dorsi", "Trapezius Lower Fibers", "Trapezius Middle Fibers"],
@@ -2890,7 +3213,7 @@ export const metadata: Record<IExerciseId, IMetaExercises> = {
     targetMuscles: ["Gluteus Maximus"],
     synergistMuscles: ["Hamstrings"],
     bodyParts: ["Hips"],
-    sortedEquipment: ["band", "leverageMachine"],
+    sortedEquipment: ["band", "bodyweight", "leverageMachine"],
   },
   rowing: {
     targetMuscles: ["Quadriceps", "Latissimus Dorsi", "Erector Spinae"],
@@ -3463,6 +3786,337 @@ export const metadata: Record<IExerciseId, IMetaExercises> = {
     bodyParts: ["Hips"],
     sortedEquipment: ["barbell"],
   },
+  wallPushup: {
+    targetMuscles: ["Pectoralis Major Sternal Head"],
+    synergistMuscles: ["Deltoid Anterior", "Pectoralis Major Clavicular Head", "Triceps Brachii"],
+    bodyParts: ["Chest"],
+    sortedEquipment: ["bodyweight"],
+  },
+  inclinePushup: {
+    targetMuscles: ["Pectoralis Major Sternal Head"],
+    synergistMuscles: ["Deltoid Anterior", "Pectoralis Major Clavicular Head", "Triceps Brachii"],
+    bodyParts: ["Chest"],
+    sortedEquipment: ["bodyweight"],
+  },
+  kneePushup: {
+    targetMuscles: ["Pectoralis Major Sternal Head"],
+    synergistMuscles: ["Deltoid Anterior", "Pectoralis Major Clavicular Head", "Triceps Brachii"],
+    bodyParts: ["Chest"],
+    sortedEquipment: ["bodyweight"],
+  },
+  diamondPushup: {
+    targetMuscles: ["Triceps Brachii"],
+    synergistMuscles: ["Deltoid Anterior", "Pectoralis Major Clavicular Head", "Pectoralis Major Sternal Head"],
+    bodyParts: ["Upper Arms"],
+    sortedEquipment: ["bodyweight"],
+  },
+  pseudoPlanchePushup: {
+    targetMuscles: ["Pectoralis Major Sternal Head"],
+    synergistMuscles: ["Deltoid Anterior", "Pectoralis Major Clavicular Head", "Serratus Anterior", "Triceps Brachii"],
+    bodyParts: ["Chest"],
+    sortedEquipment: ["bodyweight"],
+  },
+  pikePushup: {
+    targetMuscles: ["Deltoid Anterior"],
+    synergistMuscles: ["Deltoid Lateral", "Pectoralis Major Clavicular Head", "Serratus Anterior", "Triceps Brachii"],
+    bodyParts: ["Shoulders"],
+    sortedEquipment: ["bodyweight"],
+  },
+  ringDip: {
+    targetMuscles: ["Pectoralis Major Sternal Head"],
+    synergistMuscles: [
+      "Deltoid Anterior",
+      "Latissimus Dorsi",
+      "Levator Scapulae",
+      "Pectoralis Major Clavicular Head",
+      "Serratus Anterior",
+      "Teres Major",
+      "Trapezius Middle Fibers",
+      "Triceps Brachii",
+    ],
+    bodyParts: ["Chest"],
+    sortedEquipment: ["bodyweight"],
+  },
+  negativeDip: {
+    targetMuscles: ["Pectoralis Major Sternal Head"],
+    synergistMuscles: [
+      "Deltoid Anterior",
+      "Latissimus Dorsi",
+      "Levator Scapulae",
+      "Pectoralis Major Clavicular Head",
+      "Serratus Anterior",
+      "Teres Major",
+      "Trapezius Middle Fibers",
+      "Triceps Brachii",
+    ],
+    bodyParts: ["Chest"],
+    sortedEquipment: ["bodyweight"],
+  },
+  verticalRow: {
+    targetMuscles: ["Latissimus Dorsi", "Trapezius Lower Fibers", "Trapezius Middle Fibers"],
+    synergistMuscles: [
+      "Infraspinatus",
+      "Teres Major",
+      "Teres Minor",
+      "Brachialis",
+      "Brachioradialis",
+      "Deltoid Posterior",
+      "Pectoralis Major Sternal Head",
+    ],
+    bodyParts: ["Back"],
+    sortedEquipment: ["bodyweight"],
+  },
+  wideRow: {
+    targetMuscles: ["Latissimus Dorsi", "Trapezius Middle Fibers"],
+    synergistMuscles: [
+      "Deltoid Posterior",
+      "Infraspinatus",
+      "Teres Major",
+      "Teres Minor",
+      "Brachialis",
+      "Brachioradialis",
+    ],
+    bodyParts: ["Back"],
+    sortedEquipment: ["bodyweight"],
+  },
+  ringRow: {
+    targetMuscles: ["Latissimus Dorsi", "Trapezius Lower Fibers", "Trapezius Middle Fibers"],
+    synergistMuscles: [
+      "Infraspinatus",
+      "Teres Major",
+      "Teres Minor",
+      "Brachialis",
+      "Brachioradialis",
+      "Deltoid Posterior",
+      "Pectoralis Major Sternal Head",
+    ],
+    bodyParts: ["Back"],
+    sortedEquipment: ["bodyweight"],
+  },
+  tuckFrontLeverRow: {
+    targetMuscles: ["Latissimus Dorsi"],
+    synergistMuscles: [
+      "Teres Major",
+      "Trapezius Lower Fibers",
+      "Trapezius Middle Fibers",
+      "Deltoid Posterior",
+      "Rectus Abdominis",
+      "Brachialis",
+    ],
+    bodyParts: ["Back"],
+    sortedEquipment: ["bodyweight"],
+  },
+  frontLeverRow: {
+    targetMuscles: ["Latissimus Dorsi"],
+    synergistMuscles: [
+      "Teres Major",
+      "Trapezius Lower Fibers",
+      "Trapezius Middle Fibers",
+      "Deltoid Posterior",
+      "Rectus Abdominis",
+      "Brachialis",
+    ],
+    bodyParts: ["Back"],
+    sortedEquipment: ["bodyweight"],
+  },
+  scapularPullUp: {
+    targetMuscles: ["Trapezius Lower Fibers", "Trapezius Middle Fibers"],
+    synergistMuscles: ["Latissimus Dorsi", "Levator Scapulae", "Serratus Anterior", "Teres Major"],
+    bodyParts: ["Back"],
+    sortedEquipment: ["bodyweight"],
+  },
+  deadHang: {
+    targetMuscles: ["Latissimus Dorsi", "Wrist Flexors"],
+    synergistMuscles: ["Teres Major", "Trapezius Lower Fibers", "Trapezius Middle Fibers"],
+    bodyParts: ["Back"],
+    sortedEquipment: ["bodyweight"],
+  },
+  negativePullup: {
+    targetMuscles: ["Latissimus Dorsi"],
+    synergistMuscles: [
+      "Biceps Brachii",
+      "Brachialis",
+      "Brachioradialis",
+      "Deltoid Posterior",
+      "Infraspinatus",
+      "Levator Scapulae",
+      "Teres Major",
+      "Teres Minor",
+      "Trapezius Lower Fibers",
+      "Trapezius Middle Fibers",
+    ],
+    bodyParts: ["Back"],
+    sortedEquipment: ["bodyweight"],
+  },
+  assistedSquat: {
+    targetMuscles: ["Quadriceps"],
+    synergistMuscles: ["Adductor Magnus", "Gluteus Maximus", "Soleus"],
+    bodyParts: ["Thighs"],
+    sortedEquipment: ["bodyweight"],
+  },
+  shrimpSquat: {
+    targetMuscles: ["Gluteus Maximus"],
+    synergistMuscles: ["Adductor Magnus", "Quadriceps", "Soleus"],
+    bodyParts: ["Thighs"],
+    sortedEquipment: ["bodyweight"],
+  },
+  nordicCurl: {
+    targetMuscles: ["Hamstrings"],
+    synergistMuscles: ["Gastrocnemius", "Gluteus Maximus", "Erector Spinae"],
+    bodyParts: ["Thighs"],
+    sortedEquipment: ["bodyweight", "band"],
+  },
+  handstand: {
+    targetMuscles: ["Deltoid Anterior"],
+    synergistMuscles: [
+      "Deltoid Lateral",
+      "Trapezius Upper Fibers",
+      "Triceps Brachii",
+      "Serratus Anterior",
+      "Rectus Abdominis",
+    ],
+    bodyParts: ["Shoulders"],
+    sortedEquipment: ["bodyweight"],
+  },
+  wallHandstand: {
+    targetMuscles: ["Deltoid Anterior"],
+    synergistMuscles: [
+      "Deltoid Lateral",
+      "Trapezius Upper Fibers",
+      "Triceps Brachii",
+      "Serratus Anterior",
+      "Rectus Abdominis",
+    ],
+    bodyParts: ["Shoulders"],
+    sortedEquipment: ["bodyweight"],
+  },
+  crowPose: {
+    targetMuscles: ["Deltoid Anterior"],
+    synergistMuscles: ["Triceps Brachii", "Serratus Anterior", "Rectus Abdominis", "Wrist Flexors"],
+    bodyParts: ["Shoulders"],
+    sortedEquipment: ["bodyweight"],
+  },
+  dragonFlag: {
+    targetMuscles: ["Rectus Abdominis"],
+    synergistMuscles: ["Obliques", "Iliopsoas", "Erector Spinae"],
+    bodyParts: ["Waist"],
+    sortedEquipment: ["bodyweight"],
+  },
+  copenhagenPlank: {
+    targetMuscles: ["Adductor Magnus"],
+    synergistMuscles: ["Adductor Brevis", "Adductor Longus", "Obliques", "Gluteus Medius"],
+    bodyParts: ["Waist"],
+    sortedEquipment: ["bodyweight"],
+  },
+  hangingKneeRaise: {
+    targetMuscles: ["Iliopsoas"],
+    synergistMuscles: [
+      "Adductor Brevis",
+      "Adductor Longus",
+      "Pectineous",
+      "Rectus Abdominis",
+      "Sartorius",
+      "Tensor Fasciae Latae",
+    ],
+    bodyParts: ["Waist"],
+    sortedEquipment: ["bodyweight"],
+  },
+  archHang: {
+    targetMuscles: ["Latissimus Dorsi"],
+    synergistMuscles: [
+      "Teres Major",
+      "Trapezius Lower Fibers",
+      "Trapezius Middle Fibers",
+      "Deltoid Posterior",
+      "Wrist Flexors",
+    ],
+    bodyParts: ["Back"],
+    sortedEquipment: ["bodyweight"],
+  },
+  supportHold: {
+    targetMuscles: ["Pectoralis Major Sternal Head"],
+    synergistMuscles: [
+      "Deltoid Anterior",
+      "Latissimus Dorsi",
+      "Serratus Anterior",
+      "Triceps Brachii",
+      "Trapezius Lower Fibers",
+      "Trapezius Middle Fibers",
+    ],
+    bodyParts: ["Chest"],
+    sortedEquipment: ["bodyweight"],
+  },
+  pallofPress: {
+    targetMuscles: ["Obliques"],
+    synergistMuscles: ["Rectus Abdominis"],
+    bodyParts: ["Waist"],
+    sortedEquipment: ["band"],
+  },
+  renegadeRow: {
+    targetMuscles: ["Latissimus Dorsi", "Obliques"],
+    synergistMuscles: [
+      "Trapezius Lower Fibers",
+      "Trapezius Middle Fibers",
+      "Teres Major",
+      "Deltoid Posterior",
+      "Brachialis",
+      "Brachioradialis",
+      "Rectus Abdominis",
+    ],
+    bodyParts: ["Back", "Waist"],
+    sortedEquipment: ["dumbbell"],
+  },
+  ringAbRollout: {
+    targetMuscles: ["Rectus Abdominis"],
+    synergistMuscles: ["Obliques", "Latissimus Dorsi", "Serratus Anterior", "Deltoid Anterior", "Iliopsoas"],
+    bodyParts: ["Waist"],
+    sortedEquipment: ["bodyweight"],
+  },
+  kneelingRingAbRollout: {
+    targetMuscles: ["Rectus Abdominis"],
+    synergistMuscles: ["Obliques", "Latissimus Dorsi", "Serratus Anterior", "Deltoid Anterior"],
+    bodyParts: ["Waist"],
+    sortedEquipment: ["bodyweight"],
+  },
+  archerPullUp: {
+    targetMuscles: ["Latissimus Dorsi"],
+    synergistMuscles: [
+      "Biceps Brachii",
+      "Brachialis",
+      "Brachioradialis",
+      "Deltoid Posterior",
+      "Teres Major",
+      "Trapezius Lower Fibers",
+      "Trapezius Middle Fibers",
+      "Wrist Flexors",
+    ],
+    bodyParts: ["Back"],
+    sortedEquipment: ["bodyweight"],
+  },
+  skinTheCat: {
+    targetMuscles: ["Latissimus Dorsi"],
+    synergistMuscles: ["Deltoid Posterior", "Teres Major", "Rectus Abdominis", "Iliopsoas", "Biceps Brachii"],
+    bodyParts: ["Back"],
+    sortedEquipment: ["bodyweight"],
+  },
+  hollowBodyHold: {
+    targetMuscles: ["Rectus Abdominis"],
+    synergistMuscles: ["Obliques", "Iliopsoas", "Quadriceps"],
+    bodyParts: ["Waist"],
+    sortedEquipment: ["bodyweight"],
+  },
+  deadBug: {
+    targetMuscles: ["Rectus Abdominis"],
+    synergistMuscles: ["Obliques", "Iliopsoas"],
+    bodyParts: ["Waist"],
+    sortedEquipment: ["bodyweight"],
+  },
+  shoulderPassThrough: {
+    targetMuscles: ["Deltoid Anterior", "Deltoid Posterior"],
+    synergistMuscles: ["Deltoid Lateral", "Infraspinatus", "Teres Minor", "Trapezius Middle Fibers"],
+    bodyParts: ["Shoulders"],
+    sortedEquipment: ["band"],
+  },
 };
 
 export function equipmentToBarKey(equipment?: IEquipment): IBarKey | undefined {
@@ -3581,53 +4235,6 @@ export function warmupValues(units: IUnit): Partial<Record<number, IProgramExerc
   };
 }
 
-function warmup45(weight: IWeight | undefined, settings: ISettings, exerciseType?: IExerciseType): ISet[] {
-  return warmup(warmupValues(settings.units)[45] || [])(weight, settings, exerciseType);
-}
-
-function warmup95(weight: IWeight | undefined, settings: ISettings, exerciseType?: IExerciseType): ISet[] {
-  return warmup(warmupValues(settings.units)[95] || [])(weight, settings, exerciseType);
-}
-
-function warmup10(weight: IWeight | undefined, settings: ISettings, exerciseType?: IExerciseType): ISet[] {
-  return warmup(warmupValues(settings.units)[10] || [])(weight, settings, exerciseType);
-}
-
-function warmup(
-  programExerciseWarmupSets: IProgramExerciseWarmupSet[],
-  shouldSkipThreshold: boolean = false
-): (weight: IWeight | undefined, settings: ISettings, exerciseType?: IExerciseType) => ISet[] {
-  return (weight: IWeight | undefined, settings: ISettings, exerciseType?: IExerciseType): ISet[] => {
-    let index = 0;
-    return programExerciseWarmupSets.reduce<ISet[]>((memo, programExerciseWarmupSet) => {
-      if (shouldSkipThreshold || (weight != null && Weight_gt(weight, programExerciseWarmupSet.threshold))) {
-        const value = programExerciseWarmupSet.value;
-        const unit = Equipment_getUnitOrDefaultForExerciseType(settings, exerciseType);
-        if (typeof value !== "number" || weight != null) {
-          const warmupWeight = typeof value === "number" ? Weight_multiply(weight!, value) : value;
-          const roundedWeight = Weight_roundConvertTo(warmupWeight, settings, unit, exerciseType);
-          memo.push({
-            vtype: "set",
-            index,
-            id: UidFactory_generateUid(6),
-            reps: programExerciseWarmupSet.reps,
-            isUnilateral: exerciseType ? Exercise_getIsUnilateral(exerciseType, settings) : false,
-            weight: roundedWeight,
-            originalWeight: warmupWeight,
-            isCompleted: false,
-          });
-          index += 1;
-        }
-      }
-      return memo;
-    }, []);
-  };
-}
-
-function warmupEmpty(weight: IWeight | undefined): ISet[] {
-  return [];
-}
-
 function maybeGetExercise(id: IExerciseId, customExercises: IAllCustomExercises): IExercise | undefined {
   const custom = customExercises[id];
   return custom != null
@@ -3664,19 +4271,22 @@ export function Exercise_isCustom(id: string, customExercises: IAllCustomExercis
   return customExercises[id] != null;
 }
 
-export function Exercise_fullName(exercise: IExercise, settings: ISettings, label?: string): string {
-  let str: string;
-  if (exercise.equipment && exercise.defaultEquipment !== exercise.equipment) {
+export function Exercise_buildName(name: string, settings: ISettings, label?: string, equipment?: IEquipment): string {
+  let str = name;
+  if (equipment) {
     const allEquipment = Equipment_currentEquipment(settings);
-    const equipment = equipmentName(exercise.equipment, allEquipment);
-    str = `${exercise.name}, ${equipment}`;
-  } else {
-    str = exercise.name;
+    str = `${name}, ${equipmentName(equipment, allEquipment)}`;
   }
   if (label) {
     str = `${label}: ${str}`;
   }
   return str;
+}
+
+export function Exercise_fullName(exercise: IExercise, settings: ISettings, label?: string): string {
+  const equipment =
+    exercise.equipment && exercise.defaultEquipment !== exercise.equipment ? exercise.equipment : undefined;
+  return Exercise_buildName(exercise.name, settings, label, equipment);
 }
 
 export function Exercise_reverseName(exercise: IExercise, settings?: ISettings): string {
@@ -3725,18 +4335,24 @@ function normalizeExerciseName(name: string): string {
   return name.toLowerCase().replace(/\s*,\s*/g, ",");
 }
 
+interface ICustomExercisesNameIndex {
+  live: Map<string, IExerciseId>;
+  deleted: Map<string, IExerciseId>;
+}
+
 // Cache a normalized-name -> id index per customExercises object, since Exercise_findIdByName is called
 // once per exercise reference during program evaluation, and accounts can have hundreds of custom exercises.
-const customExercisesNameIndexCache = new WeakMap<IAllCustomExercises, Map<string, IExerciseId>>();
-function getCustomExercisesNameIndex(customExercises: IAllCustomExercises): Map<string, IExerciseId> {
+const customExercisesNameIndexCache = new WeakMap<IAllCustomExercises, ICustomExercisesNameIndex>();
+function getCustomExercisesNameIndex(customExercises: IAllCustomExercises): ICustomExercisesNameIndex {
   let index = customExercisesNameIndexCache.get(customExercises);
   if (index == null) {
-    index = new Map();
+    index = { live: new Map(), deleted: new Map() };
     for (const ce of ObjectUtils_values(customExercises)) {
       if (ce?.name && ce.id) {
         const key = normalizeExerciseName(ce.name);
-        if (!index.has(key)) {
-          index.set(key, ce.id);
+        const map = ce.isDeleted ? index.deleted : index.live;
+        if (!map.has(key)) {
+          map.set(key, ce.id);
         }
       }
     }
@@ -3745,11 +4361,37 @@ function getCustomExercisesNameIndex(customExercises: IAllCustomExercises): Map<
   return index;
 }
 
+// These characters are Liftoscript syntax — grammar separators (/{}()#[]|!) or the label
+// delimiter (:) — so a name containing them can't round-trip through planner text: replacing
+// an exercise with it would leave the program with a syntax error.
+const forbiddenExerciseNameChars = /[/{}()#[\]|!:\t\n\r]/;
+const forbiddenExerciseNameCharsAll = new RegExp(forbiddenExerciseNameChars.source, "g");
+
+export function Exercise_nameError(name: string): string | undefined {
+  const trimmed = name.trim();
+  if (trimmed.length === 0) {
+    return "Name cannot be empty";
+  }
+  if (forbiddenExerciseNameChars.test(trimmed)) {
+    return "Name cannot contain special characters: / { } ( ) # [ ] | ! :";
+  }
+  return undefined;
+}
+
+export function Exercise_sanitizeName(name: string): string {
+  const sanitized = name.replace(forbiddenExerciseNameCharsAll, " ").replace(/\s+/g, " ").trim();
+  return sanitized || "Exercise";
+}
+
 export function Exercise_findIdByName(name: string, customExercises: IAllCustomExercises): IExerciseId | undefined {
-  const lowercaseName = name.toLowerCase();
-  return (
-    nameToIdMapping[lowercaseName] || getCustomExercisesNameIndex(customExercises).get(normalizeExerciseName(name))
-  );
+  const index = getCustomExercisesNameIndex(customExercises);
+  const key = normalizeExerciseName(name);
+  // Live customs win over built-ins on name collision, so shipping a built-in with the same
+  // name as a user's existing custom exercise never silently re-points their programs/history.
+  // Deleted customs resolve last: they must not shadow a built-in (deleting the custom is the
+  // user's only way back to it), but a name matching nothing else should still resolve so
+  // history records and planner text referencing it keep displaying.
+  return index.live.get(key) || nameToIdMapping[name.toLowerCase()] || index.deleted.get(key);
 }
 
 export function Exercise_get(type: IExerciseType, customExercises: IAllCustomExercises): IExercise {
@@ -3802,6 +4444,13 @@ export function Exercise_findByNameAndEquipment(
   nameAndEquipment: string,
   customExercises: IAllCustomExercises
 ): IExercise | undefined {
+  return Exercise_resolveNameAndEquipment(nameAndEquipment, customExercises)?.exercise;
+}
+
+export function Exercise_resolveNameAndEquipment(
+  nameAndEquipment: string,
+  customExercises: IAllCustomExercises
+): { exercise: IExercise; hasExplicitEquipment: boolean } | undefined {
   const parts = nameAndEquipment.split(",").map((p) => p.trim());
   let name: string | undefined;
   let equipment: IEquipment | undefined | null;
@@ -3816,21 +4465,65 @@ export function Exercise_findByNameAndEquipment(
       equipment = null;
     }
   }
-  if (name == null) {
-    name = nameAndEquipment;
-  }
-  let exerciseId = Exercise_findIdByName(name, {});
+  return resolveExercise(name ?? nameAndEquipment, equipment, nameAndEquipment, customExercises);
+}
+
+export function Exercise_resolveNameAndEquipmentParts(
+  parts: string[],
+  customExercises: IAllCustomExercises
+): { exercise: IExercise; hasExplicitEquipment: boolean } | undefined {
+  const fullName = parts.join(", ");
+  const last = parts[parts.length - 1];
+  const equipment =
+    parts.length > 1 && last != null
+      ? (equipments.find((e) => equipmentName(e).toLowerCase() === last.toLowerCase()) ?? null)
+      : undefined;
+  const name = equipment != null ? parts.slice(0, -1).join(", ") : fullName;
+  return resolveExercise(name, equipment, fullName, customExercises);
+}
+
+function resolveExercise(
+  name: string,
+  equipment: IEquipment | undefined | null,
+  nameAndEquipment: string,
+  customExercises: IAllCustomExercises
+): { exercise: IExercise; hasExplicitEquipment: boolean } | undefined {
+  let exerciseId = Exercise_findIdByName(name, customExercises);
   if (exerciseId != null && equipment !== null) {
-    const exercise = Exercise_findById(exerciseId, {});
+    // Users can have both "X" and "X, <Equipment>" custom exercises. Before custom exercises
+    // were included in the split-name lookup, "X, <Equipment>" resolved to the custom of that
+    // exact name (history is keyed by it), so an exact full-string custom match must beat the
+    // bare-name custom + parsed equipment interpretation. Built-in bare-name matches keep
+    // winning as they always did — flipping those would re-key history too.
+    const bareNameCustom = customExercises[exerciseId];
+    if (bareNameCustom != null) {
+      const index = getCustomExercisesNameIndex(customExercises);
+      const fullNameKey = normalizeExerciseName(nameAndEquipment);
+      // A deleted full-name custom loses only to a live bare-name custom; when the bare match
+      // is itself a tombstone, the exact full-name tombstone still wins so history keyed by it
+      // doesn't re-point.
+      const fullNameExerciseId =
+        index.live.get(fullNameKey) ?? (bareNameCustom.isDeleted ? index.deleted.get(fullNameKey) : undefined);
+      if (fullNameExerciseId != null && fullNameExerciseId !== exerciseId) {
+        const fullNameExercise = Exercise_findById(fullNameExerciseId, customExercises);
+        if (fullNameExercise != null) {
+          return { exercise: { ...fullNameExercise }, hasExplicitEquipment: false };
+        }
+      }
+    }
+    const exercise = Exercise_findById(exerciseId, customExercises);
     if (exercise != null) {
-      return { ...exercise, equipment: equipment || exercise.defaultEquipment };
+      return {
+        exercise: { ...exercise, equipment: equipment || exercise.defaultEquipment },
+        hasExplicitEquipment: equipment != null,
+      };
     }
   } else {
     exerciseId = Exercise_findIdByName(nameAndEquipment, customExercises);
     if (exerciseId != null) {
       const exercise = Exercise_findById(exerciseId, customExercises);
       if (exercise != null) {
-        return { ...exercise };
+        return { exercise: { ...exercise }, hasExplicitEquipment: false };
       }
     }
   }
@@ -3887,6 +4580,60 @@ export function Exercise_getIsUnilateral(exerciseType: IExerciseType, settings: 
   }
 }
 
+// The number of implements loaded per rep — orthogonal to unilaterality. Unilateral rep-summing
+// (left+right) accounts for the *sides*; this accounts for the *implements*. A dumbbell lunge is
+// both: worked one leg at a time (reps summed) AND holding two dumbbells (multiplier 2).
+export function Exercise_getVolumeMultiplier(exerciseType: IExerciseType, settings: ISettings): number {
+  const key = Exercise_toKey(exerciseType);
+  const override = settings.exerciseData[key]?.volumeMultiplier;
+  if (override !== undefined) {
+    return override;
+  }
+  // Only dumbbells load two implements per rep at a per-implement displayed weight.
+  // Kettlebell is excluded on purpose: the default is a single bell (swing, goblet,
+  // turkish get up) — double-kettlebell users can override.
+  if (exerciseType.equipment !== "dumbbell") {
+    return 1;
+  }
+  switch (exerciseType.id) {
+    case "arnoldPress":
+    case "overheadPress":
+    case "shoulderPress":
+    case "shoulderPressParallelGrip":
+    case "lateralRaise":
+    case "frontRaise":
+    case "seatedFrontRaise":
+    case "reverseFly":
+    case "uprightRow":
+    case "benchPress":
+    case "inclineBenchPress":
+    case "declineBenchPress":
+    case "inclineChestPress":
+    case "chestFly":
+    case "inclineChestFly":
+    case "aroundTheWorld":
+    case "bentOverRow":
+    case "chestSupportedRow":
+    case "inclineRow":
+    case "renegadeRow":
+    case "deadlift":
+    case "romanianDeadlift":
+    case "straightLegDeadlift":
+    case "stiffLegDeadlift":
+    case "shrug":
+    case "skullcrusher":
+    // unilateral, but both dumbbells are loaded through the whole rep (reps are summed left+right on top)
+    case "lunge":
+    case "reverseLunge":
+    case "splitSquat":
+    case "bulgarianSplitSquat":
+    case "stepUp":
+      return 2;
+    default:
+      return 1;
+  }
+}
+
 export function Exercise_findByName(name: string, customExercises: IAllCustomExercises): IExercise | undefined {
   const exerciseId = Exercise_findIdByName(name.trim(), customExercises);
   if (exerciseId != null) {
@@ -3931,6 +4678,24 @@ export function Exercise_allExpanded(customExercises: IAllCustomExercises): IExe
         );
       })
     );
+}
+
+export function Exercise_allExpandedWithTypes(extraTypes: IExerciseType[]): IExercise[] {
+  const result = Exercise_allExpanded({});
+  const keys = new Set(result.map((e) => Exercise_toKey(e)));
+  for (const type of extraTypes) {
+    const exercise = maybeGetExercise(type.id, {});
+    if (exercise == null) {
+      continue;
+    }
+    const expanded = { ...exercise, equipment: type.equipment ?? exercise.defaultEquipment };
+    const key = Exercise_toKey(expanded);
+    if (!keys.has(key)) {
+      keys.add(key);
+      result.push(expanded);
+    }
+  }
+  return result;
 }
 
 export function Exercise_toExternalUrl(type: IExerciseType): string {
@@ -4012,28 +4777,6 @@ export function Exercise_filterExercisesByNameAndType(
   return allExercises;
 }
 
-export function Exercise_getWarmupSets(
-  exercise: IExerciseType,
-  weight: IWeight | undefined,
-  settings: ISettings,
-  programExerciseWarmupSets?: IProgramExerciseWarmupSet[]
-): ISet[] {
-  const ex = Exercise_get(exercise, settings.exercises);
-  if (programExerciseWarmupSets != null) {
-    return warmup(programExerciseWarmupSets, true)(weight, settings, exercise);
-  } else {
-    let warmupSets = warmupEmpty(weight);
-    if (ex.defaultWarmup === 10) {
-      warmupSets = warmup10(weight, settings, exercise);
-    } else if (ex.defaultWarmup === 45) {
-      warmupSets = warmup45(weight, settings, exercise);
-    } else if (ex.defaultWarmup === 95) {
-      warmupSets = warmup95(weight, settings, exercise);
-    }
-    return warmupSets;
-  }
-}
-
 export function Exercise_defaultTargetMuscles(type: IExerciseType, settings: ISettings): IMuscle[] {
   const customExercise = settings.exercises[type.id];
   if (customExercise) {
@@ -4075,6 +4818,10 @@ export function Exercise_targetMusclesGroups(type: IExerciseType, settings: ISet
     }
   }
   return Array.from(allMuscleGroups);
+}
+
+export function Exercise_muscleGroupFilterNames(muscleGroups: IScreenMuscle[], settings: ISettings): string[] {
+  return muscleGroups.map((muscleGroup) => Muscle_getMuscleGroupName(muscleGroup, settings).toLowerCase());
 }
 
 export function Exercise_defaultSynergistMuscleMultipliers(
@@ -4164,6 +4911,19 @@ export function Exercise_synergistMusclesGroups(type: IExerciseType, settings: I
 
 export function Exercise_toKey(type: IExerciseType): string {
   return `${type.id}${type.equipment ? `_${type.equipment}` : ""}`;
+}
+
+export function Exercise_clearMuscleMultipliers(
+  exerciseData: ISettings["exerciseData"],
+  exerciseType: IExerciseType
+): ISettings["exerciseData"] {
+  const key = Exercise_toKey(exerciseType);
+  const { [key]: current, ...rest } = exerciseData;
+  if (current == null) {
+    return exerciseData;
+  }
+  const { muscleMultipliers, ...remaining } = current;
+  return Object.keys(remaining).length === 0 ? rest : { ...rest, [key]: remaining };
 }
 
 export function Exercise_fromKey(type: string): IExerciseType {
@@ -4367,6 +5127,32 @@ export function Exercise_upsertCustomExercise(
   }
 }
 
+export function Exercise_applyCustomExerciseChange(
+  action: "upsert" | "delete",
+  exercise: ICustomExercise,
+  notes: string | undefined,
+  settings: ISettings,
+  program?: IProgram
+): { settings: ISettings; program?: IProgram } {
+  const oldExercise = settings.exercises[exercise.id];
+  const exercises =
+    action === "upsert"
+      ? Exercise_upsertCustomExercise(settings.exercises, exercise)
+      : Exercise_deleteCustomExercise(settings.exercises, exercise.id);
+  const newSettings = lb<ISettings>()
+    .p("exerciseData")
+    .pi(exercise.id)
+    .p("notes")
+    .set({ ...settings, exercises }, notes);
+  if (program && oldExercise && oldExercise.name !== exercise.name) {
+    return {
+      settings: newSettings,
+      program: Program_changeExerciseName(oldExercise.name, exercise.name, program, newSettings),
+    };
+  }
+  return { settings: newSettings };
+}
+
 export function Exercise_handleCustomExerciseChange(
   dispatch: IDispatch,
   action: "upsert" | "delete",
@@ -4375,19 +5161,11 @@ export function Exercise_handleCustomExerciseChange(
   settings: ISettings,
   program?: IProgram
 ): void {
-  const oldExercise = settings.exercises[exercise.id];
-  const ex =
-    action === "upsert"
-      ? Exercise_upsertCustomExercise(settings.exercises, exercise)
-      : Exercise_deleteCustomExercise(settings.exercises, exercise.id);
-  updateSettings(dispatch, lb<ISettings>().p("exercises").record(ex), "Create custom exercise");
+  const result = Exercise_applyCustomExerciseChange(action, exercise, notes, settings, program);
+  updateSettings(dispatch, lb<ISettings>().p("exercises").record(result.settings.exercises), "Create custom exercise");
   updateSettings(dispatch, lb<ISettings>().p("exerciseData").pi(exercise.id).p("notes").record(notes), "Update notes");
-  if (program && oldExercise && oldExercise.name !== exercise.name) {
-    const newProgram = Program_changeExerciseName(oldExercise.name, exercise.name, program, {
-      ...settings,
-      exercises: ex,
-    });
-    EditProgram_updateProgram(dispatch, newProgram);
+  if (result.program) {
+    EditProgram_updateProgram(dispatch, result.program);
   }
 }
 
@@ -4601,13 +5379,13 @@ export function Exercise_sortExercises(
       return bRating - aRating;
     } else if (
       filterTypes &&
-      Muscle_getAvailableMuscleGroups(settings)
-        .map((m) => m.toLowerCase())
-        .some((t) => filterTypes.map((ft) => ft.toLowerCase()).indexOf(t) !== -1)
+      Exercise_muscleGroupFilterNames(Muscle_getAvailableMuscleGroups(settings), settings).some(
+        (t) => filterTypes.map((ft) => ft.toLowerCase()).indexOf(t) !== -1
+      )
     ) {
       const lowercaseFilterTypes = filterTypes.map((t) => t.toLowerCase());
-      const aTargetMuscleGroups = Exercise_targetMusclesGroups(a, settings);
-      const bTargetMuscleGroups = Exercise_targetMusclesGroups(b, settings);
+      const aTargetMuscleGroups = Exercise_muscleGroupFilterNames(Exercise_targetMusclesGroups(a, settings), settings);
+      const bTargetMuscleGroups = Exercise_muscleGroupFilterNames(Exercise_targetMusclesGroups(b, settings), settings);
       if (
         aTargetMuscleGroups.some((m) => lowercaseFilterTypes.indexOf(m) !== -1) &&
         bTargetMuscleGroups.every((m) => lowercaseFilterTypes.indexOf(m) === -1)
@@ -4634,8 +5412,11 @@ export function Exercise_filterExercisesByType<T extends IExerciseType>(
 ): T[] {
   return allExercises.filter((e) => {
     const exercise = Exercise_get(e, settings.exercises);
-    const targetMuscleGroups = Exercise_targetMusclesGroups(e, settings).map((m) => m.toLowerCase());
-    const synergistMuscleGroups = Exercise_synergistMusclesGroups(e, settings).map((m) => m.toLowerCase());
+    const targetMuscleGroups = Exercise_muscleGroupFilterNames(Exercise_targetMusclesGroups(e, settings), settings);
+    const synergistMuscleGroups = Exercise_muscleGroupFilterNames(
+      Exercise_synergistMusclesGroups(e, settings),
+      settings
+    );
     return filterTypes
       .map((ft) => ft.toLowerCase())
       .every((ft) => {

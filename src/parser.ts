@@ -2,53 +2,104 @@
 import { LiftoscriptEvaluator, NodeName, LiftoscriptSyntaxError } from "./liftoscriptEvaluator";
 import { parser as LiftoscriptParser } from "./liftoscript";
 import {
-  IScriptBindings,
   IScriptFnContext,
-  IScriptFunctions,
   Progress_createEmptyScriptBindings,
   Progress_createScriptFunctions,
 } from "./models/progress";
+import { ILiftoscriptExecution, LiftoscriptEnvironment_of } from "./liftoscriptEnvironment";
 import { Weight_build } from "./models/weight";
 import { IUnit, IWeight, IProgramState, IPercentage, IDayData, IExerciseType, ISettings } from "./types";
 import type { Tree } from "@lezer/common";
 import RB from "rollbar";
 import { IProgramMode } from "./models/program";
-import { ILiftoscriptEvaluatorUpdate } from "./liftoscriptEvaluator";
+import { IAssignmentOp, ILiftoscriptEvaluatorUpdate, ILiftoscriptScalar } from "./liftoscriptEvaluator";
 import { Dialog_alert } from "./utils/dialog";
+import memoize from "micro-memoize";
 
 declare let Rollbar: RB;
 
 const lastAlertDisplayedTs: Partial<Record<string, number>> = {};
 
+const parseLiftoscript = memoize((script: string): Tree => LiftoscriptParser.parse(script), { maxSize: 200 });
+
+// The semantic pass reads only the script, the mode, the environment, and which state and binding keys exist,
+// never their values. A pass that throws is not cached, so every run of a broken script still reports its error.
+const validateLiftoscript = memoize(
+  (
+    _script: string,
+    _mode: IProgramMode,
+    _environmentId: string,
+    _stateKeys: string,
+    _bindingKeys: string,
+    validate: () => void
+  ): true => {
+    validate();
+    return true;
+  },
+  { maxSize: 500, transformKey: (args) => args.slice(0, 5) }
+);
+
+// The pass checks membership with `in`, which also sees inherited keys. A state variable named `__proto__`
+// gives the state a prototype, and then `Object.keys` no longer describes what `in` finds.
+function incAssignmentOp(value: string): IAssignmentOp | undefined {
+  return value === "+=" || value === "-=" || value === "*=" || value === "/=" ? value : undefined;
+}
+
+function hasOnlyOwnKeys(value: object): boolean {
+  return Object.getPrototypeOf(value) === Object.prototype;
+}
+
+const hasKeywordMemoized = memoize(
+  (script: string, name: string): boolean => {
+    const expr = parseLiftoscript(script);
+    const cursor = expr.cursor();
+    do {
+      if (cursor.node.type.name === NodeName.Keyword) {
+        if (LiftoscriptEvaluator.getValue(script, cursor.node) === name) {
+          return true;
+        }
+      }
+    } while (cursor.next());
+    return false;
+  },
+  { maxSize: 200 }
+);
+
 export class ScriptRunner {
   private readonly script: string;
   private readonly state: IProgramState;
   private readonly otherStates: Record<number, IProgramState>;
-  private readonly bindings: IScriptBindings;
-  private readonly fns: IScriptFunctions;
+  private readonly execution: ILiftoscriptExecution;
   private readonly units: IUnit;
   private readonly context: IScriptFnContext;
-  private readonly mode: IProgramMode;
   private updates: ILiftoscriptEvaluatorUpdate[] = [];
+  private wroteWarmups = false;
 
   constructor(
     script: string,
     state: IProgramState,
     otherStates: Record<number, IProgramState>,
-    bindings: IScriptBindings,
-    fns: IScriptFunctions,
+    execution: ILiftoscriptExecution,
     units: IUnit,
-    context: IScriptFnContext,
-    mode: IProgramMode
+    context: IScriptFnContext
   ) {
     this.script = script;
     this.state = state;
     this.otherStates = otherStates;
-    this.bindings = bindings;
-    this.fns = fns;
+    this.execution = execution;
     this.units = units;
     this.context = context;
-    this.mode = mode;
+  }
+
+  private evaluator(): LiftoscriptEvaluator {
+    return new LiftoscriptEvaluator(
+      this.script,
+      this.state,
+      this.otherStates,
+      this.execution,
+      this.context,
+      this.units
+    );
   }
 
   public static isValid(
@@ -62,11 +113,14 @@ export class ScriptRunner {
       script,
       state,
       {},
-      Progress_createEmptyScriptBindings(dayData, settings),
-      Progress_createScriptFunctions(settings),
+      {
+        kind: "progress",
+        mode: "planner",
+        bindings: Progress_createEmptyScriptBindings(dayData, settings),
+        fns: Progress_createScriptFunctions(settings),
+      },
       settings.units,
-      { exerciseType: exerciseType, unit: settings.units, prints: [] },
-      "planner"
+      { exerciseType: exerciseType, unit: settings.units, prints: [] }
     );
     try {
       liftoscriptEvaluator.parse();
@@ -81,53 +135,37 @@ export class ScriptRunner {
   }
 
   public parse(): [LiftoscriptEvaluator, Tree] {
-    const liftoscriptTree = LiftoscriptParser.parse(this.script);
-    const liftoscriptEvaluator = new LiftoscriptEvaluator(
-      this.script,
-      this.state,
-      this.otherStates,
-      this.bindings,
-      this.fns,
-      this.context,
-      this.units,
-      this.mode
-    );
-    liftoscriptEvaluator.parse(liftoscriptTree.topNode);
+    const liftoscriptTree = parseLiftoscript(this.script);
+    const liftoscriptEvaluator = this.evaluator();
+    const validate = (): void => liftoscriptEvaluator.parse(liftoscriptTree.topNode);
+    const bindings = this.execution.bindings;
+    if (hasOnlyOwnKeys(this.state) && hasOnlyOwnKeys(bindings)) {
+      validateLiftoscript(
+        this.script,
+        this.execution.kind === "progress" ? this.execution.mode : "planner",
+        LiftoscriptEnvironment_of(this.execution).id,
+        Object.keys(this.state).sort().join("\n"),
+        Object.keys(bindings).sort().join("\n"),
+        validate
+      );
+    } else {
+      validate();
+    }
     return [liftoscriptEvaluator, liftoscriptTree];
   }
 
   public switchWeightsToUnit(toUnit: IUnit): string {
-    const liftoscriptTree = LiftoscriptParser.parse(this.script);
-    const liftoscriptEvaluator = new LiftoscriptEvaluator(
-      this.script,
-      this.state,
-      this.otherStates,
-      this.bindings,
-      this.fns,
-      this.context,
-      this.units,
-      this.mode
-    );
-    return liftoscriptEvaluator.switchWeightsToUnit(liftoscriptTree.topNode, toUnit);
+    const liftoscriptTree = parseLiftoscript(this.script);
+    return this.evaluator().switchWeightsToUnit(liftoscriptTree.topNode, toUnit);
   }
 
   public getStateVariableKeys(): Set<string> {
-    const liftoscriptTree = LiftoscriptParser.parse(this.script);
-    const liftoscriptEvaluator = new LiftoscriptEvaluator(
-      this.script,
-      this.state,
-      this.otherStates,
-      this.bindings,
-      this.fns,
-      this.context,
-      this.units,
-      this.mode
-    );
-    return liftoscriptEvaluator.getStateVariableKeys(liftoscriptTree.topNode);
+    const liftoscriptTree = parseLiftoscript(this.script);
+    return this.evaluator().getStateVariableKeys(liftoscriptTree.topNode);
   }
 
   public static hasStateVariable(script: string, name: string): boolean {
-    const expr = LiftoscriptParser.parse(script);
+    const expr = parseLiftoscript(script);
     const cursor = expr.cursor();
     do {
       if (cursor.node.type.name === NodeName.StateVariable) {
@@ -144,11 +182,48 @@ export class ScriptRunner {
   }
 
   public static hasKeyword(script: string, name: string): boolean {
-    const expr = LiftoscriptParser.parse(script);
-    const cursor = expr.cursor();
+    // A keyword node's value is a slice of the script, so a name absent from the text cannot match.
+    if (script.indexOf(name) === -1) {
+      return false;
+    }
+    return hasKeywordMemoized(script, name);
+  }
+
+  public static assignmentOps(script: string, variable: string): IAssignmentOp[] {
+    if (script.indexOf(variable) === -1) {
+      return [];
+    }
+    const ops: IAssignmentOp[] = [];
+    const cursor = parseLiftoscript(script).cursor();
     do {
-      if (cursor.node.type.name === NodeName.Keyword) {
-        if (LiftoscriptEvaluator.getValue(script, cursor.node) === name) {
+      const node = cursor.node;
+      const isAssignment = node.type.name === NodeName.AssignmentExpression;
+      if (!isAssignment && node.type.name !== NodeName.IncAssignmentExpression) {
+        continue;
+      }
+      const target = node.firstChild;
+      const keyword = target?.type.name === NodeName.VariableExpression ? target.getChild(NodeName.Keyword) : null;
+      if (keyword == null || LiftoscriptEvaluator.getValue(script, keyword) !== variable) {
+        continue;
+      }
+      const opNode = node.getChild(NodeName.IncAssignment);
+      const op = isAssignment || opNode == null ? "=" : incAssignmentOp(LiftoscriptEvaluator.getValue(script, opNode));
+      if (op != null) {
+        ops.push(op);
+      }
+    } while (cursor.next());
+    return ops;
+  }
+
+  public static callsFunction(script: string, name: string): boolean {
+    if (script.indexOf(name) === -1) {
+      return false;
+    }
+    const cursor = parseLiftoscript(script).cursor();
+    do {
+      if (cursor.node.type.name === NodeName.BuiltinFunctionExpression) {
+        const keyword = cursor.node.getChild(NodeName.Keyword);
+        if (keyword != null && LiftoscriptEvaluator.getValue(script, keyword) === name) {
           return true;
         }
       }
@@ -181,8 +256,8 @@ export class ScriptRunner {
   public execute(type: "rpe"): number;
   public execute(type: "weight"): IWeight | IPercentage;
   public execute(type: "timer"): number;
-  public execute(type?: undefined): number | IWeight | boolean;
-  public execute(type?: "reps" | "weight" | "timer" | "rpe"): number | IWeight | IPercentage | boolean {
+  public execute(type?: undefined): ILiftoscriptScalar;
+  public execute(type?: "reps" | "weight" | "timer" | "rpe"): ILiftoscriptScalar {
     const [liftoscriptEvaluator, liftoscriptTree] = this.parse();
     const rawResult = liftoscriptEvaluator.evaluate(liftoscriptTree.topNode);
     let result = Array.isArray(rawResult) ? rawResult[0] : rawResult;
@@ -191,6 +266,7 @@ export class ScriptRunner {
     }
     const output = this.convertResult(type, result);
     this.updates = liftoscriptEvaluator.updates;
+    this.wroteWarmups = liftoscriptEvaluator.didWriteWarmups;
 
     return output;
   }
@@ -199,13 +275,20 @@ export class ScriptRunner {
     return this.updates;
   }
 
+  public get didWriteWarmups(): boolean {
+    return this.wroteWarmups;
+  }
+
   private convertResult(
     type: "reps" | "weight" | "timer" | "rpe" | undefined,
-    result: number | IWeight | IPercentage | boolean
-  ): number | IWeight | IPercentage | boolean {
+    result: ILiftoscriptScalar
+  ): ILiftoscriptScalar {
     if (type === "reps" || type === "timer") {
       if (typeof result !== "number") {
-        throw new LiftoscriptSyntaxError("Expected to get number as a result", 0, 0, 0, 0);
+        throw new LiftoscriptSyntaxError("Expected to get number as a result", 0, 0, 0, 0, {
+          type: "wrongResultType",
+          data: { expected: "number" },
+        });
       } else if (result < 0) {
         return 0;
       } else {
@@ -213,13 +296,19 @@ export class ScriptRunner {
       }
     } else if (type === "rpe") {
       if (typeof result !== "number") {
-        throw new LiftoscriptSyntaxError("Expected to get number as a result", 0, 0, 0, 0);
+        throw new LiftoscriptSyntaxError("Expected to get number as a result", 0, 0, 0, 0, {
+          type: "wrongResultType",
+          data: { expected: "number" },
+        });
       } else {
         return Math.round(Math.min(10, Math.max(0, result)) / 0.5) * 0.5;
       }
     } else if (type === "weight") {
-      if (typeof result === "boolean") {
-        throw new LiftoscriptSyntaxError("Expected to get number, percentage or weight as a result", 0, 0, 0, 0);
+      if (typeof result === "boolean" || typeof result === "string") {
+        throw new LiftoscriptSyntaxError("Expected to get number, percentage or weight as a result", 0, 0, 0, 0, {
+          type: "wrongResultType",
+          data: { expected: "numberOrPercentageOrWeight" },
+        });
       } else if (typeof result === "number") {
         return Weight_build(result, this.units);
       } else {

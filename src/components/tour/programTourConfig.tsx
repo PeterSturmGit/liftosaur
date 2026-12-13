@@ -1,4 +1,5 @@
-import { View, Text } from "react-native";
+import { View } from "react-native";
+import { TextRaw as Text } from "../primitives/text";
 import { ITourConfig } from "./tourTypes";
 import { IPlannerProgram } from "../../types";
 import { IconDayTextMode } from "../icons/iconDayTextMode";
@@ -12,7 +13,7 @@ import { IState } from "../../models/state";
 const paraCn = "text-sm leading-relaxed text-text-secondary";
 
 function getPlannerFromState(state: IState): IPlannerProgram | undefined {
-  const screenData = getCurrentScreenData();
+  const screenData = state.tour?.screenData ?? getCurrentScreenData();
   const programId = screenData?.name === "editProgram" ? screenData.params?.programId : undefined;
   if (!programId) {
     return undefined;

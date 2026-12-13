@@ -1,54 +1,27 @@
-import { ILiveActivityState } from "./liveActivityManager";
-import { SendMessage_toIosAndAndroid } from "./sendMessage";
+import { ILiveActivityState } from "./liveActivityState";
+import { INativeWorkoutBridgeLiveActivityAction, IWorkoutBridge } from "./workoutBridge";
+import { ITimerBridge } from "./timerBridge";
 
-export type INativeWorkoutBridgeLiveActivityAction = {
-  action: "completeSet" | "addRestTime" | "skipRest" | "openApp";
-  entryIndex?: number;
-  setIndex?: number;
-  addSeconds?: number;
-};
+export type { INativeWorkoutBridgeLiveActivityAction } from "./workoutBridge";
 
-export function NativeWorkoutBridge_pauseWorkout(): void {
-  SendMessage_toIosAndAndroid({ type: "pauseWorkout" });
-}
+export class WorkoutBridge implements IWorkoutBridge {
+  constructor(_timer?: ITimerBridge) {}
 
-export function NativeWorkoutBridge_resumeWorkout(opts: {
-  reminder: number;
-  isStart: boolean;
-  hasSubscription: boolean;
-}): void {
-  SendMessage_toIosAndAndroid({
-    type: "resumeWorkout",
-    reminder: `${opts.reminder}`,
-    isStart: opts.isStart ? "true" : "false",
-    hasSubscription: opts.hasSubscription ? "true" : "false",
-  });
-}
+  public pauseWorkout(): void {}
 
-export function NativeWorkoutBridge_finishWorkout(opts: {
-  healthSync: boolean;
-  calories: number;
-  intervals: string;
-}): void {
-  SendMessage_toIosAndAndroid({
-    type: "finishWorkout",
-    healthSync: opts.healthSync ? "true" : "false",
-    calories: `${opts.calories}`,
-    intervals: opts.intervals,
-  });
-}
+  public resumeWorkout(_opts: { reminder: number; isStart: boolean; hasSubscription: boolean }): void {}
 
-export function NativeWorkoutBridge_discardWorkout(): void {
-  SendMessage_toIosAndAndroid({ type: "pauseWorkout" });
-  SendMessage_toIosAndAndroid({ type: "discardWorkout" });
-}
+  public setReminder(_reminder: number): void {}
 
-export function NativeWorkoutBridge_updateLiveActivity(state: ILiveActivityState): void {
-  SendMessage_toIosAndAndroid({ type: "updateLiveActivity", data: JSON.stringify(state) });
-}
+  public finishWorkout(): void {}
 
-export function NativeWorkoutBridge_subscribeToLiveActivityActions(
-  _handler: (event: INativeWorkoutBridgeLiveActivityAction) => void
-): () => void {
-  return () => {};
+  public discardWorkout(): void {}
+
+  public updateLiveActivity(_state: ILiveActivityState): void {}
+
+  public subscribeToLiveActivityActions(_handler: (event: INativeWorkoutBridgeLiveActivityAction) => void): () => void {
+    return () => {};
+  }
+
+  public dispose(): void {}
 }

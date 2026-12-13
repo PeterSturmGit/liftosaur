@@ -4,6 +4,7 @@ import {
   Exercise_targetMusclesGroups,
   Exercise_synergistMusclesGroupMultipliers,
   Exercise_synergistMusclesGroups,
+  Exercise_getIsUnilateral,
 } from "../../../models/exercise";
 import { IPlannerProgramExercise, IPlannerProgramExerciseRepRange, ISetResults, ISetSplit } from "./types";
 import { IPlannerEvalResult } from "../plannerExerciseEvaluator";
@@ -11,30 +12,79 @@ import { IScreenMuscle, ISettings } from "../../../types";
 import { PlannerProgramExercise_sets } from "./plannerProgramExercise";
 import { Weight_build } from "../../../models/weight";
 import { Muscle_getAvailableMuscleGroups } from "../../../models/muscle";
+import { IMusclePoints, UngroupedMuscles_add, UngroupedMuscles_pointsPerSet } from "../../../models/ungroupedMuscles";
+import { IWorkoutTimeEstimateSet, WorkoutTimeEstimate_dayMs } from "../../../models/workoutTimeEstimate";
 
 type IResultsSetSplit = Omit<ISetResults, "total" | "strength" | "hypertrophy" | "muscleGroup" | "volume">;
 
-export function PlannerStatsUtils_dayApproxTimeMs(exercises: IPlannerProgramExercise[], restTimer: number): number {
-  return exercises
+export function PlannerStatsUtils_dayApproxTimeMs(
+  exercises: IPlannerProgramExercise[],
+  restTimer: number,
+  settings: ISettings
+): number {
+  const estimateExercises = exercises
     .filter((e) => !e.notused)
-    .reduce((acc, e) => {
-      return (
-        acc +
-        PlannerProgramExercise_sets(e).reduce((acc2, set) => {
-          const repRange = set.repRange;
-          if (!repRange) {
-            return acc2;
-          }
-          const reps = repRange.maxrep ?? 0;
-          const secondsPerRep = 7;
-          const prepareTime = 20;
-          const timeToRep = (prepareTime + reps * secondsPerRep) * 1000;
-          const timeToRest = (set.timer ?? restTimer ?? 0) * 1000;
-          const totalTime = timeToRep + timeToRest;
-          return acc2 + repRange.numberOfSets * totalTime;
-        }, 0)
-      );
-    }, 0);
+    .map((e) => ({
+      superset: e.superset?.name,
+      isUnilateral: e.exerciseType != null && Exercise_getIsUnilateral(e.exerciseType, settings),
+      sets: PlannerProgramExercise_sets(e).flatMap((set) => {
+        const { repRange, timer, setTimer, auto } = set;
+        return repRange
+          ? Array<IWorkoutTimeEstimateSet>(repRange.numberOfSets).fill({ reps: repRange.maxrep, timer, setTimer, auto })
+          : [];
+      }),
+    }));
+  return WorkoutTimeEstimate_dayMs(estimateExercises, {
+    rest: restTimer,
+    superset: settings.timers.superset ?? undefined,
+  });
+}
+
+export interface IPlannerDaysSummary {
+  days: number;
+  exercisesPerDay: number;
+  approxTimeMs: number;
+}
+
+export function PlannerStatsUtils_summary(
+  evaluatedDays: IPlannerEvalResult[],
+  settings: ISettings
+): IPlannerDaysSummary {
+  const validDays = evaluatedDays.flatMap((day) => (day.success ? [day.data] : []));
+  if (validDays.length === 0) {
+    return { days: evaluatedDays.length, exercisesPerDay: 0, approxTimeMs: 0 };
+  }
+  const restTimer = settings.timers.workout ?? 180;
+  let exercises = 0;
+  let timeMs = 0;
+  for (const day of validDays) {
+    exercises += day.filter((e) => !e.notused).length;
+    timeMs += PlannerStatsUtils_dayApproxTimeMs(day, restTimer, settings);
+  }
+  return {
+    days: evaluatedDays.length,
+    exercisesPerDay: Math.round(exercises / validDays.length),
+    approxTimeMs: timeMs / validDays.length,
+  };
+}
+
+export function PlannerStatsUtils_programSummary(
+  evaluatedWeeks: IPlannerEvalResult[][],
+  settings: ISettings
+): IPlannerDaysSummary & { daysPerWeek: number } {
+  const allDays = evaluatedWeeks.flat();
+  const daysPerWeek = evaluatedWeeks.reduce((max, week) => Math.max(max, week.length), 0);
+  return { ...PlannerStatsUtils_summary(allDays, settings), daysPerWeek };
+}
+
+export function PlannerStatsUtils_formatDuration(ms: number): string {
+  const totalMinutes = Math.round(ms / 60000);
+  const hours = Math.floor(totalMinutes / 60);
+  const minutes = totalMinutes % 60;
+  if (hours === 0) {
+    return `${minutes}m`;
+  }
+  return minutes === 0 ? `${hours}h` : `${hours}h ${minutes}m`;
 }
 
 export function PlannerStatsUtils_calculateSetResults(
@@ -123,6 +173,33 @@ export function PlannerStatsUtils_calculateSetResults(
     }
   }
   return results;
+}
+
+export function PlannerStatsUtils_ungroupedMuscleSets(
+  evaluatedDays: IPlannerEvalResult[],
+  settings: ISettings
+): IMusclePoints {
+  let points: IMusclePoints = {};
+  for (const day of evaluatedDays) {
+    if (!day.success) {
+      continue;
+    }
+    for (const plannerExercise of day.data) {
+      if (plannerExercise.notused) {
+        continue;
+      }
+      const exercise = Exercise_findByNameAndEquipment(plannerExercise.shortName, settings.exercises);
+      if (exercise == null) {
+        continue;
+      }
+      const numberOfSets = PlannerProgramExercise_sets(plannerExercise).reduce(
+        (sum, set) => sum + (set.repRange?.numberOfSets ?? 0),
+        0
+      );
+      points = UngroupedMuscles_add(points, UngroupedMuscles_pointsPerSet(exercise, settings), numberOfSets);
+    }
+  }
+  return points;
 }
 
 export function PlannerStatsUtils_setResultsToString(results: ISetResults): string {

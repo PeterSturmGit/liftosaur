@@ -8,38 +8,63 @@ import Combine
 import OSLog
 import WatchKit
 import AVFoundation
+import WidgetKit
+import HealthKit
 
 struct CompletedSetInfo: Equatable {
     let entryIndex: Int
     let setIndex: Int
 }
 
+enum HealthIntent {
+    case sync                                   // reconcile session against current storage
+    case finish(save: Bool)                     // workout finished; end (and maybe save) the session
+    case discard                                // workout discarded; end the session without saving
+    case startFromPhone(HKWorkoutConfiguration) // phone initiated a workout (startWatchApp toHandle)
+}
+
 @MainActor
 class WorkoutManager: NSObject, ObservableObject, AVAudioPlayerDelegate {
     static let shared = WorkoutManager()
 
-    @Published var currentWorkout: WatchWorkout?
-    @Published var activeWorkout: WatchWorkout?
+    @Published var currentWorkout: WatchWorkout? { didSet { updateComplication() } }
+    @Published var activeWorkout: WatchWorkout? {
+        didSet {
+            updateComplication()
+            if oldValue != nil && activeWorkout == nil {
+                runPendingEngineReloadIfNeeded()
+            }
+        }
+    }
     @Published var setsCompletedDuringSync: CompletedSetInfo? = nil
     @Published var workoutStartTime: Date?
-    @Published var isLoading = false
-    @Published var isStartingWorkout = false
-    @Published var isFinishingWorkout = false
-    @Published var isCompletingSet = false
+    @Published var isLoading = false { didSet { if !isLoading { runPendingEngineReloadIfNeeded() } } }
+    @Published var isStartingWorkout = false { didSet { if !isStartingWorkout { runPendingEngineReloadIfNeeded() } } }
+    @Published var isFinishingWorkout = false { didSet { if !isFinishingWorkout { runPendingEngineReloadIfNeeded() } } }
+    @Published var isCompletingSet = false { didSet { if !isCompletingSet { runPendingEngineReloadIfNeeded() } } }
     @Published var error: String?
     @Published var isPaused = false
     @Published var workoutTime: TimeInterval = 0
     @Published var restTimer: WatchRestTimer?
+    @Published var setTimerModal: WatchSetTimerModal?
     @Published var heartRate: Double?
     @Published var hasSubscription: Bool = true  // Default to true to avoid flash of premium screen
+    private var pendingEngineReload = false
+    private var loadedBundleId: String?
     private var workoutIntervals: [[Double?]] = []  // [[startMs, endMs or nil]]
     private var heartRateCancellable: AnyCancellable?
+
+    // Serializes all HealthKit session changes so a start can never interleave with a stop
+    // across an await — see withHealthLock / reconcileHealth.
+    private var healthOpBusy = false
+    private var healthOpWaiters: [CheckedContinuation<Void, Never>] = []
 
     // Rest timer completion monitoring
     private var restTimerMonitor: Timer?
     private var hasPlayedRestTimerHaptic: Bool = false
     private var audioPlayer: AVAudioPlayer?
     private var cachedVolume: Double = 1.0
+    let restNotification = RestNotification()
 
     private(set) var engine: LiftosaurEngine?
     private let storageKey = "liftosaur_storage"
@@ -57,6 +82,50 @@ class WorkoutManager: NSObject, ObservableObject, AVAudioPlayerDelegate {
         }
     }
 
+    /// Re-initializing tears the QuickJS context down and re-evaluates the bundle, so it must not
+    /// happen underneath a workout that is mid-flight — nor underneath another initialize(), which
+    /// would put two QJSRuntimes and two copies of the bundle in memory at once.
+    var canSafelyReloadEngine: Bool {
+        !isLoading && activeWorkout == nil && !isStartingWorkout && !isFinishingWorkout && !isCompletingSet
+    }
+
+    /// Whether the running context was built from a bundle that is no longer the active one. Both
+    /// OTA checks can coalesce onto a single fetch and each see needsUpdate, so reload requests have
+    /// to be idempotent rather than merely serialized: the second one has nothing left to do.
+    private var engineIsStale: Bool {
+        LftUpdaterPath.watch.activeUpdateId() != loadedBundleId
+    }
+
+    /// Called once a new bundle has become active. Reloads now if nothing is in flight, otherwise
+    /// remembers to do it — without that, the next workout would start against the previous QuickJS
+    /// context even though the new bundle is already active on disk.
+    func requestEngineReload() async {
+        guard engineIsStale else {
+            Logger.workout.info(" engine already runs the active bundle, nothing to reload")
+            return
+        }
+        guard canSafelyReloadEngine else {
+            pendingEngineReload = true
+            Logger.workout.info(" watch bundle updated, deferring engine reload")
+            return
+        }
+        Logger.workout.info(" watch bundle updated, reinitializing engine")
+        await initialize()
+    }
+
+    /// Drains a deferred reload. Called whenever a workout ends or one of the transient flags
+    /// clears, so a deferral can't strand when the operation it waited on fails instead of
+    /// completing (a failed startWorkout never produces a workout transition).
+    private func runPendingEngineReloadIfNeeded() {
+        guard pendingEngineReload, canSafelyReloadEngine else { return }
+        pendingEngineReload = false
+        guard engineIsStale else { return }
+        Logger.workout.info(" running deferred engine reload")
+        Task { @MainActor [weak self] in
+            await self?.initialize()
+        }
+    }
+
     func initialize() async {
         WatchCrashReporter.shared.resetBreadcrumbs()
         WatchCrashReporter.shared.writeBreadcrumb("init_start")
@@ -66,11 +135,6 @@ class WorkoutManager: NSObject, ObservableObject, AVAudioPlayerDelegate {
         error = nil
         engine = nil
 
-        WatchCrashReporter.shared.writeBreadcrumb("checking_bundle")
-        if !WatchCacheManager.shared.hasBundleAvailable() {
-            Logger.workout.info(" no local bundle, fetching from network")
-            _ = await WatchCacheManager.shared.fetchAndCacheBundle()
-        }
         WatchCrashReporter.shared.reportMemory("before_engine")
 
         WatchCrashReporter.shared.writeBreadcrumb("creating_engine")
@@ -79,13 +143,10 @@ class WorkoutManager: NSObject, ObservableObject, AVAudioPlayerDelegate {
 
         if engine == nil {
             WatchCrashReporter.shared.writeBreadcrumb("engine_failed_retrying")
-            Logger.workout.info(" engine init failed, clearing cache and re-fetching bundle")
+            Logger.workout.info(" engine init failed, falling back to the embedded bundle")
             WatchCacheManager.shared.clearCache()
-            let result = await WatchCacheManager.shared.fetchAndCacheBundle()
-            if result.success {
-                engine = LiftosaurEngine()
-                WatchCrashReporter.shared.reportMemory("after_engine_retry")
-            }
+            engine = LiftosaurEngine()
+            WatchCrashReporter.shared.reportMemory("after_engine_retry")
         }
 
         if engine == nil {
@@ -94,6 +155,7 @@ class WorkoutManager: NSObject, ObservableObject, AVAudioPlayerDelegate {
             isLoading = false
             return
         }
+        loadedBundleId = LftUpdaterPath.watch.activeUpdateId()
 
         WatchCrashReporter.shared.writeBreadcrumb("processing_pending_storage")
         await WatchSyncManager.shared.processPendingIncomingStorage()
@@ -115,13 +177,9 @@ class WorkoutManager: NSObject, ObservableObject, AVAudioPlayerDelegate {
         // Background tasks (non-blocking):
         Task { @MainActor [weak self] in
 
-            // Fetch bundle update for next launch (if we have a local bundle already)
-            if WatchCacheManager.shared.hasBundleAvailable() {
-                let result = await WatchCacheManager.shared.fetchAndCacheBundle()
-                if result.needsUpdate {
-                    Logger.workout.info(" watch bundle updated, silently reinitializing engine")
-                    await self?.initialize()
-                }
+            let result = await WatchCacheManager.shared.fetchAndCacheBundle()
+            if result.needsUpdate {
+                await self?.requestEngineReload()
             }
 
             // Sync with server if authenticated
@@ -149,6 +207,20 @@ class WorkoutManager: NSObject, ObservableObject, AVAudioPlayerDelegate {
         } else if workout != nil {
             error = nil
         }
+    }
+
+    private func updateComplication() {
+        let info: ComplicationInfo?
+        if let active = activeWorkout {
+            info = ComplicationInfo(isOngoing: true, programName: active.programName, dayName: active.dayName)
+        } else if let next = currentWorkout {
+            info = ComplicationInfo(isOngoing: false, programName: next.programName, dayName: next.dayName)
+        } else {
+            info = nil
+        }
+        guard info != ComplicationStore.load() else { return }
+        ComplicationStore.save(info)
+        WidgetCenter.shared.reloadAllTimelines()
     }
 
     func hasProgram() async -> Bool {
@@ -180,21 +252,95 @@ class WorkoutManager: NSObject, ObservableObject, AVAudioPlayerDelegate {
             workoutStartTime = nil
             isPaused = false
             workoutTime = 0
-            restTimer = nil
+            resetWorkoutTimers()
         }
         if workout != nil {
             await loadWorkoutStatus()
             await loadRestTimer()
-            // Start HK session in background - don't block UI loading
-            Logger.sync.info(">>> loadActiveWorkout: about to start HK session task")
-            Task {
-                let recovered = await HealthKitManager.shared.recoverActiveSession()
-                Logger.sync.info(">>> loadActiveWorkout: recoverActiveSession returned \(recovered), isSessionActive=\(HealthKitManager.shared.isSessionActive)")
-                if !recovered && !HealthKitManager.shared.isSessionActive {
-                    Logger.sync.info(">>> loadActiveWorkout: calling startWorkoutSession")
-                    await HealthKitManager.shared.startWorkoutSession()
-                }
+            await loadSetTimerModal()
+        }
+        // Storage is the single source of truth for the HK session. Reconcile (serialized, reads
+        // fresh storage) instead of starting/stopping inline: it starts a session when a workout
+        // is active and tears down an orphan when it isn't, and can't race a concurrent finish.
+        Task { await reconcileHealth(.sync) }
+    }
+
+    // MARK: - HealthKit session reconciliation
+
+    /// Serializes HealthKit session changes (a simple async semaphore-1 with FIFO baton-passing)
+    /// so a start can never interleave with a stop across an await.
+    private func withHealthLock<T>(_ body: () async -> T) async -> T {
+        if healthOpBusy {
+            await withCheckedContinuation { healthOpWaiters.append($0) }
+        } else {
+            healthOpBusy = true
+        }
+        let result = await body()
+        if let next = healthOpWaiters.first {
+            healthOpWaiters.removeFirst()
+            next.resume()
+        } else {
+            healthOpBusy = false
+        }
+        return result
+    }
+
+    /// Like reconcileHealth(.finish) but returns the real HealthKit outcome, so a finish can be
+    /// answered with what actually happened instead of a prediction.
+    func finishHealthSession(save: Bool) async -> HKFinishResult {
+        await withHealthLock {
+            // The workout is over — authoritative. Recover first so a session left running across
+            // a relaunch (not yet held locally) is actually ended.
+            _ = await HealthKitManager.shared.recoverActiveSession()
+            return await HealthKitManager.shared.endWorkoutSession(save: save)
+        }
+    }
+
+    func reconcileHealth(_ intent: HealthIntent) async {
+        await withHealthLock {
+            switch intent {
+            case .sync:
+                await reconcileFromStorage()
+            case .finish(let save):
+                // The workout is over — authoritative. Recover first so a session left running
+                // across a relaunch (not yet held locally) is actually ended.
+                _ = await HealthKitManager.shared.recoverActiveSession()
+                await HealthKitManager.shared.endWorkoutSession(save: save)
+            case .discard:
+                _ = await HealthKitManager.shared.recoverActiveSession()
+                await HealthKitManager.shared.endWorkoutSession(save: false)
+            case .startFromPhone(let configuration):
+                // Reconcile first so a session whose workout already has an outcome is saved or
+                // discarded per that outcome, before startWorkoutSessionFromPhone replaces it.
+                await reconcileFromStorage()
+                await HealthKitManager.shared.startWorkoutSessionFromPhone(configuration: configuration)
             }
+        }
+    }
+
+    private func reconcileFromStorage() async {
+        let healthKit = HealthKitManager.shared
+        _ = await healthKit.recoverActiveSession()
+        let endThenStartPasses = 2
+        for _ in 0..<endThenStartPasses {
+            guard let engine = engine, let storageJson = loadStorage() else {
+                Logger.sync.info(">>> reconcile: storage/engine not ready, skipping")
+                return
+            }
+            let decisionResult = await engine.healthSessionDecision(
+                storageJson: storageJson,
+                binding: healthKit.binding,
+                nowMs: Date().timeIntervalSince1970 * 1000,
+                hasSession: healthKit.hasSession
+            )
+            guard case .success(let decision) = decisionResult else {
+                Logger.sync.error(">>> reconcile: engine decision failed, skipping")
+                return
+            }
+            guard let result = await healthKit.applyInsideHealthLock(decision) else { return }
+            var extra = ["saved": String(result.saved), "trigger": decision.reason ?? "none"]
+            if let reason = result.reason { extra["reason"] = reason }
+            WatchEventManager.shared.logNativeEvent(name: "watch-hk-finish", extra: extra)
         }
     }
 
@@ -214,6 +360,16 @@ class WorkoutManager: NSObject, ObservableObject, AVAudioPlayerDelegate {
         isStartingWorkout = false
     }
 
+    /// Clears all transient timer UI/state tied to an active workout. Call from every teardown path so a
+    /// rest-timer or set-timer sheet can't linger for a workout that no longer exists (e.g. the phone
+    /// finished/discarded while a set-timer sheet was open on the watch).
+    private func resetWorkoutTimers() {
+        restTimer = nil
+        restTimerMonitor?.invalidate()
+        restTimerMonitor = nil
+        setTimerModal = nil
+    }
+
     func discardWorkout() async {
         Logger.workout.info(" discardWorkout() called")
         guard await withStorageMutation(
@@ -226,14 +382,14 @@ class WorkoutManager: NSObject, ObservableObject, AVAudioPlayerDelegate {
             return
         }
         Logger.workout.info(" discardWorkout: storage mutation succeeded")
-        // End HealthKit session in background - don't block navigation
-        Task { await HealthKitManager.shared.endWorkoutSession(save: false) }
+        Task { await reconcileHealth(.sync) }
         WatchConnectivityManager.shared.sendEndWorkout()
+        // Refresh the next workout before clearing activeWorkout, so the complication
+        // reflects the real next workout instead of the just-discarded one.
+        await loadNextWorkout()
         activeWorkout = nil
         workoutStartTime = nil
-        restTimer = nil
-        restTimerMonitor?.invalidate()
-        restTimerMonitor = nil
+        resetWorkoutTimers()
         Logger.workout.info(" discardWorkout() completed")
     }
 
@@ -243,9 +399,10 @@ class WorkoutManager: NSObject, ObservableObject, AVAudioPlayerDelegate {
         workoutStartTime = nil
         isPaused = false
         workoutTime = 0
-        restTimer = nil
-        restTimerMonitor?.invalidate()
-        restTimerMonitor = nil
+        resetWorkoutTimers()
+        // The phone ended the workout; reload the next workout so the complication
+        // stops showing the ended one (synced phone storage already reflects it).
+        Task { await loadNextWorkout() }
     }
 
     func finishWorkout(saveToHealth: Bool) async -> WatchFinishWorkoutSummary? {
@@ -253,7 +410,7 @@ class WorkoutManager: NSObject, ObservableObject, AVAudioPlayerDelegate {
         isFinishingWorkout = true
         let updatedStorage = await withStorageMutation(
             operation: { engine, storageJson, deviceId in
-                await engine.finishWorkout(storageJson: storageJson, deviceId: deviceId)
+                await engine.finishWorkout(storageJson: storageJson, deviceId: deviceId, healthSync: saveToHealth)
             },
             operationName: "finish workout"
         )
@@ -275,17 +432,21 @@ class WorkoutManager: NSObject, ObservableObject, AVAudioPlayerDelegate {
             Logger.workout.error(" finishWorkout: getFinishWorkoutSummary returned nil")
         }
 
-        Task {
-            await HealthKitManager.shared.endWorkoutSession(save: saveToHealth)
-        }
+        // Refresh the next workout from the just-finished storage (cache still local,
+        // before sync) and before clearing activeWorkout, so the complication shows the
+        // new next workout instead of the one that was just finished.
+        await loadNextWorkout()
+
+        // After the summary has read history[0], never before it.
+        await WatchSyncManager.shared.pruneStoredHistory()
+
+        Task { await reconcileHealth(.sync) }
         WatchConnectivityManager.shared.sendEndWorkout()
         activeWorkout = nil
         workoutStartTime = nil
         isPaused = false
         workoutTime = 0
-        restTimer = nil
-        restTimerMonitor?.invalidate()
-        restTimerMonitor = nil
+        resetWorkoutTimers()
         Logger.workout.info(" finishWorkout: returning summary (nil=\(summary == nil))")
         return summary
     }
@@ -310,17 +471,39 @@ class WorkoutManager: NSObject, ObservableObject, AVAudioPlayerDelegate {
         _ = await engine.finishWorkoutContinue(storageJson: storageJson)
     }
 
-    func completeSet(entryIndex: Int, setIndex: Int) async {
+    func completeSet(entryIndex: Int, setIndex: Int, values: WatchSetLogValues = WatchSetLogValues()) async {
         isCompletingSet = true
         let result = await withStorageMutation(
             operation: { engine, storageJson, deviceId in
-                await engine.completeSet(storageJson: storageJson, deviceId: deviceId, entryIndex: entryIndex, setIndex: setIndex)
+                await engine.completeSet(storageJson: storageJson, deviceId: deviceId, entryIndex: entryIndex, setIndex: setIndex, values: values)
             },
             operationName: "complete set"
         )
         isCompletingSet = false
         guard result != nil else { return }
         await loadActiveWorkout()
+    }
+
+    func updateCompletedSetTimer(entryIndex: Int, setIndex: Int, seconds: Int, secondsLeft: Int?) async {
+        guard await withStorageMutation(
+            operation: { engine, storageJson, deviceId in
+                await engine.updateCompletedSetTimer(storageJson: storageJson, deviceId: deviceId, entryIndex: entryIndex, setIndex: setIndex, seconds: seconds, secondsLeft: secondsLeft)
+            },
+            operationName: "edit set timer"
+        ) != nil else { return }
+        await loadActiveWorkout()
+    }
+
+    // Persist + sync the shown exercise so the phone follows the watch. No reload: the cursor is the view's
+    // source of truth, and the JS side no-ops when unchanged so a cursor move that merely reflects an incoming
+    // remote change doesn't loop back.
+    func setCurrentEntryIndex(_ entryIndex: Int) async {
+        _ = await withStorageMutation(
+            operation: { engine, storageJson, deviceId in
+                await engine.setCurrentEntryIndex(storageJson: storageJson, deviceId: deviceId, entryIndex: entryIndex)
+            },
+            operationName: "set current entry index"
+        )
     }
 
     func getNextEntryAndSetIndex(entryIndex: Int, setIndex: Int) async -> WatchNextEntryAndSetIndex? {
@@ -374,6 +557,56 @@ class WorkoutManager: NSObject, ObservableObject, AVAudioPlayerDelegate {
         await withStorageSilentOptional { engine, storageJson in
             await engine.getAmrapModal(storageJson: storageJson)
         }
+    }
+
+    func loadSetTimerModal() async {
+        setTimerModal = await withStorageSilentOptional { engine, storageJson in
+            await engine.getSetTimerModal(storageJson: storageJson)
+        }
+    }
+
+    func recordSetTimer(entryIndex: Int, setIndex: Int, keepTiming: Bool, recordedSeconds: Int) async {
+        guard await withStorageMutation(
+            operation: { engine, storageJson, deviceId in
+                await engine.recordSetTimer(storageJson: storageJson, deviceId: deviceId, entryIndex: entryIndex, setIndex: setIndex, keepTiming: keepTiming, recordedSeconds: recordedSeconds)
+            },
+            operationName: "record set timer"
+        ) != nil else { return }
+        await loadActiveWorkout()
+    }
+
+    func startSetTimerWork() async {
+        guard await withStorageMutation(
+            operation: { engine, storageJson, deviceId in
+                await engine.startSetTimerWork(storageJson: storageJson, deviceId: deviceId)
+            },
+            operationName: "start set timer work"
+        ) != nil else { return }
+        await loadActiveWorkout()
+    }
+
+    func closeSetTimer() async {
+        guard await withStorageMutation(
+            operation: { engine, storageJson, deviceId in
+                await engine.closeSetTimer(storageJson: storageJson, deviceId: deviceId)
+            },
+            operationName: "close set timer"
+        ) != nil else { return }
+        await loadActiveWorkout()
+    }
+
+    // Polled every tick while a timed set / rest is active. The cheap predicate gates the persisting +
+    // syncing mutation so `auto` circuits advance on time without writing storage every second.
+    func checkSetTimer() async {
+        guard let engine = engine, let storageJson = loadStorage() else { return }
+        guard await engine.isSetTimerCheckDue(storageJson: storageJson) else { return }
+        guard await withStorageMutation(
+            operation: { engine, storageJson, deviceId in
+                await engine.checkSetTimer(storageJson: storageJson, deviceId: deviceId)
+            },
+            operationName: "check set timer"
+        ) != nil else { return }
+        await loadActiveWorkout()
     }
 
     func adjustRestTimer(adjustment: Int) async {
@@ -478,6 +711,11 @@ class WorkoutManager: NSObject, ObservableObject, AVAudioPlayerDelegate {
         if elapsed >= timer.timer && elapsed <= timer.timer + maxChirpWindow {
             hasPlayedRestTimerHaptic = true
             WKInterfaceDevice.current().play(.notification)
+            guard cachedVolume > 0 else {
+                Logger.workout.info("rest cue: muted, haptic only")
+                return
+            }
+            Logger.workout.info("rest cue: chirping on the watch")
             playCompletionSound()
         } else if elapsed > timer.timer + maxChirpWindow {
             // Timer is past the window, mark as played to stop monitoring
@@ -486,9 +724,36 @@ class WorkoutManager: NSObject, ObservableObject, AVAudioPlayerDelegate {
     }
 
     private func playCompletionSound() {
+        playSound(resource: "notification")
+    }
+
+    // The get-ready countdown reaching zero. Deliberately .start rather than .notification: in an `auto`
+    // circuit the shortened rest expires only a few seconds earlier and already plays .notification, so the
+    // two cues have to feel different.
+    func playGetReadyEndSound() {
+        WKInterfaceDevice.current().play(.start)
+        playSound(resource: "get-ready-end")
+    }
+
+    // One tick per remaining second of the countdown. Haptic only - a sound every second would be a drumroll.
+    // .directionUp rather than .click: click is the weakest tap watchOS has (it's the crown detent) and gets
+    // lost mid-set. The multi-part patterns (.notification, .success) are stronger still but read as buzzing
+    // when they fire every second.
+    func playGetReadyTick() {
+        WKInterfaceDevice.current().play(.directionUp)
+    }
+
+    func playSetTimerEndSound() {
+        // Haptic fires regardless of volume (it's separate from the sound), like the rest-timer cue, so the
+        // set→rest transition is still felt when muted.
+        WKInterfaceDevice.current().play(.notification)
+        playSound(resource: "set-timer-end")
+    }
+
+    private func playSound(resource: String) {
         guard cachedVolume > 0 else { return }
-        guard let url = Bundle.main.url(forResource: "notification", withExtension: "m4r") else {
-            Logger.workout.warning("notification.m4r not found in bundle")
+        guard let url = Bundle.main.url(forResource: resource, withExtension: "m4r") else {
+            Logger.workout.warning("\(resource).m4r not found in bundle")
             return
         }
         do {
@@ -496,12 +761,18 @@ class WorkoutManager: NSObject, ObservableObject, AVAudioPlayerDelegate {
             // .playback (not .ambient) so the cue is audible over Bluetooth audio playing on another app.
             try session.setCategory(.playback, options: [.duckOthers, .mixWithOthers])
             try session.setActive(true)
-            audioPlayer = try AVAudioPlayer(contentsOf: url)
-            audioPlayer?.delegate = self
-            audioPlayer?.volume = Float(cachedVolume)
-            audioPlayer?.play()
+            let player = try AVAudioPlayer(contentsOf: url)
+            player.delegate = self
+            player.volume = Float(cachedVolume)
+            guard player.prepareToPlay(), player.play() else {
+                Logger.workout.error("\(resource): play() returned false")
+                try? session.setActive(false, options: .notifyOthersOnDeactivation)
+                return
+            }
+            audioPlayer = player
         } catch {
-            Logger.workout.error("Failed to play completion sound: \(error)")
+            Logger.workout.error("Failed to play \(resource): \(error)")
+            try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
         }
     }
 
@@ -717,9 +988,13 @@ class WorkoutManager: NSObject, ObservableObject, AVAudioPlayerDelegate {
         error = nil
         isPaused = false
         workoutTime = 0
-        restTimer = nil
+        resetWorkoutTimers()
         workoutIntervals = []
         hasSubscription = true  // Reset to true until we know otherwise
+
+        // Account switch wipes storage, so any running HK session belongs to the old account and
+        // is now an orphan. End it explicitly — a .sync would only see "storage unavailable" and bail.
+        Task { await reconcileHealth(.discard) }
 
         // Reload will show "no program" state until new storage arrives
         Task {

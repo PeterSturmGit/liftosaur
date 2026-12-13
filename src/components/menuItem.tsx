@@ -1,6 +1,6 @@
 import type React from "react";
 import type { JSX, ReactNode } from "react";
-import { View, Pressable, Platform } from "react-native";
+import { View, Pressable } from "react-native";
 import { Text } from "./primitives/text";
 import { IconArrowRight } from "./icons/iconArrowRight";
 import { IconHandle } from "./icons/iconHandle";
@@ -15,7 +15,8 @@ interface IMenuItemProps {
   expandValue?: boolean;
   addons?: ReactNode;
   shouldShowRightArrow?: boolean;
-  handleTouchStart?: (e: React.MouseEvent | React.TouchEvent) => void;
+  // Wraps the handle in a drag gesture (e.g. DraggableList2's render-prop); works on web and native.
+  dragHandle?: (children: ReactNode) => JSX.Element;
   onClick?: (e: React.MouseEvent) => void;
 }
 
@@ -50,29 +51,28 @@ export function MenuItem(props: IMenuItemProps): JSX.Element {
   const valueNode =
     typeof props.value === "string" ? <Text className="text-right text-text-link">{props.value}</Text> : props.value;
 
-  const dragHandle =
-    props.handleTouchStart && Platform.OS === "web" ? (
-      <Pressable
-        className="p-2"
-        style={{ marginLeft: -16, cursor: "move", touchAction: "none" } as Record<string, unknown>}
-        onPressIn={(e) => props.handleTouchStart?.(e as unknown as React.TouchEvent)}
-      >
-        <IconHandle />
-      </Pressable>
-    ) : null;
+  const dragHandle = props.dragHandle
+    ? props.dragHandle(
+        <View className="p-2">
+          <IconHandle />
+        </View>
+      )
+    : null;
 
   return (
     <MenuItemWrapper name={props.name} onClick={props.onClick} isBorderless={props.isBorderless}>
       <View className="flex-row items-center">
         {dragHandle}
         {props.prefix != null && <View className="flex-row items-center justify-center">{props.prefix}</View>}
-        <View className={`py-3 ${props.expandValue ? undefined : "flex-1"}`}>
-          <View className="flex-row items-center">
-            <Text className="text-base text-text-primary">{props.name}</Text>
+        <View className="flex-row items-center gap-2 flex-1">
+          <View className={`py-3 ${props.expandValue ? undefined : "flex-1"}`}>
+            <View className="flex-row items-center">
+              <Text className="text-base text-text-primary">{props.name}</Text>
+            </View>
+            {props.addons != null && <View className="pt-1">{props.addons}</View>}
           </View>
-          {props.addons != null && <View className="pt-1">{props.addons}</View>}
+          <View className={`${props.expandName ? "" : "flex-1"} items-end`}>{valueNode}</View>
         </View>
-        <View className={`${props.expandName ? "" : "flex-1"} items-end`}>{valueNode}</View>
         {props.shouldShowRightArrow && (
           <View className="flex-row items-center py-2 pl-2">
             <IconArrowRight />

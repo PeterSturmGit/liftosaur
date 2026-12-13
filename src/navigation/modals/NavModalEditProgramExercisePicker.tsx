@@ -3,6 +3,7 @@ import { useRoute, useNavigation } from "@react-navigation/native";
 import { useAppState } from "../StateContext";
 import { SheetScreenContainer } from "../SheetScreenContainer";
 import { TransparentModal } from "../TransparentModal";
+import { useClearOnModalRemove } from "../useClearOnModalRemove";
 import { ExercisePickerContent } from "../../components/exercisePicker/bottomSheetExercisePicker";
 import {
   Program_evaluate,
@@ -11,19 +12,16 @@ import {
 } from "../../models/program";
 import { Settings_toggleStarredExercise, Settings_changePickerSettings } from "../../models/settings";
 import { Exercise_handleCustomExerciseChange } from "../../models/exercise";
-import { IState, updateState } from "../../models/state";
+import { IState } from "../../models/state";
 import { buildCustomLensDispatch } from "../../ducks/types";
 import { lb } from "lens-shmens";
 import { buildPlannerDispatch } from "../../utils/plannerDispatch";
-import { IPlannerExerciseState, IPlannerState } from "../../pages/planner/models/types";
-import { PlannerProgram_replaceExercise } from "../../pages/planner/models/plannerProgram";
-import { Exercise_get, Exercise_fullName } from "../../models/exercise";
-import { ObjectUtils_clone } from "../../utils/object";
+import { IPlannerState } from "../../pages/planner/models/types";
 import { UndoingFlag_set } from "../../utils/undoingFlag";
 import {
-  EditProgramUiHelpers_duplicateCurrentInstance,
-  EditProgramUiHelpers_getChangedKeys,
-} from "../../components/editProgram/editProgramUi/editProgramUiHelpers";
+  IProgramExercisePickerChange,
+  ProgramExercisePickerChange_apply,
+} from "../../models/programExercisePickerChange";
 import type { IRootStackParamList } from "../types";
 import type {
   ICustomExercise,
@@ -42,76 +40,30 @@ function onChangeExercise(
   selectedExercises: IExercisePickerSelectedExercise[],
   plannerExercise: IPlannerProgramExercise | undefined,
   dayData: IShortDayData,
-  change: "one" | "all" | "duplicate",
+  change: IProgramExercisePickerChange,
+  variationIndex: number | undefined,
   plannerDispatch: ILensDispatch<IPlannerProgram>,
-  onStopIsUndoing: () => void,
-  onNewKey?: (newKey: string) => void
+  onStopIsUndoing: () => void
 ): void {
-  const selectedExercise = selectedExercises[0];
-  if (!selectedExercise) {
+  if (!selectedExercises[0]) {
     return;
   }
-  const newExerciseType = selectedExercise.type === "template" ? selectedExercise.name : selectedExercise.exerciseType;
-  const newLabel = "label" in selectedExercise ? selectedExercise.label : undefined;
   UndoingFlag_set(true);
-  if (plannerExercise) {
-    if (change === "one") {
-      const newPlanner = PlannerProgram_replaceExercise(
-        planner,
-        plannerExercise.key,
-        newLabel,
-        newExerciseType,
-        settings,
-        { week: dayData.week, dayInWeek: dayData.dayInWeek, day: 1 }
-      );
-      plannerDispatch(lb<IPlannerProgram>().record(newPlanner), "Replace one exercise in planner");
-    } else if (change === "duplicate") {
-      const newPlannerProgram = EditProgramUiHelpers_duplicateCurrentInstance(
-        planner,
-        { week: dayData.week, dayInWeek: dayData.dayInWeek, day: 1 },
-        plannerExercise.fullName,
-        newLabel,
-        newExerciseType,
-        settings
-      );
-      plannerDispatch(lb<IPlannerProgram>().record(newPlannerProgram), "Duplicate exercise in planner");
-    } else {
-      const newPlanner = PlannerProgram_replaceExercise(
-        planner,
-        plannerExercise.key,
-        newLabel,
-        newExerciseType,
-        settings
-      );
-      plannerDispatch(lb<IPlannerProgram>().record(newPlanner), "Replace all exercises in planner");
-      if (onNewKey) {
-        const changedKeys = EditProgramUiHelpers_getChangedKeys(planner, newPlanner, settings);
-        const newKey = changedKeys[plannerExercise.key];
-        if (newKey != null) {
-          onNewKey(newKey);
-        }
-      }
-    }
-  } else {
-    const newPlanner = ObjectUtils_clone(planner);
-    const day = newPlanner.weeks[dayData.week - 1]?.days[dayData.dayInWeek - 1];
-    const exerciseText = day?.exerciseText;
-    if (exerciseText != null) {
-      let fullName: string | undefined;
-      if (typeof newExerciseType === "string") {
-        fullName = `${newLabel ? `${newLabel}: ` : ""}${newExerciseType} / used: none`;
-      } else if (newExerciseType != null) {
-        const exercise = Exercise_get(newExerciseType, settings.exercises);
-        fullName = Exercise_fullName(exercise, settings, newLabel);
-      }
-      if (fullName != null) {
-        const newLine = `${fullName} / 1x1 100${settings.units}`;
-        const newExerciseText = exerciseText.trim() ? exerciseText + `\n${newLine}` : newLine;
-        day.exerciseText = newExerciseText;
-        plannerDispatch(lb<IPlannerProgram>().record(newPlanner), "Add exercise to exercise text");
-        onStopIsUndoing();
-      }
-    }
+  const result = ProgramExercisePickerChange_apply({
+    planner,
+    settings,
+    selectedExercises,
+    plannerExercise,
+    dayData,
+    change,
+    variationIndex,
+  });
+  if (result == null) {
+    return;
+  }
+  plannerDispatch(lb<IPlannerProgram>().record(result.planner), result.description);
+  if (result.isAdd) {
+    onStopIsUndoing();
   }
 }
 
@@ -123,22 +75,13 @@ export function NavModalEditProgramExercisePicker(): JSX.Element {
     name: "editProgramExercisePickerModal";
     params: IRootStackParamList["editProgramExercisePickerModal"];
   }>();
-  const { context, programId, exerciseStateKey, dayData, change, exerciseKey } = route.params;
+  const { programId, dayData, change, exerciseKey, variationIndex } = route.params;
 
-  const isEditProgram = context === "editProgram";
-  const plannerState = isEditProgram
-    ? state.editProgramStates?.[programId]
-    : exerciseStateKey
-      ? state.editProgramExerciseStates?.[exerciseStateKey]
-      : undefined;
-
+  const plannerState = state.editProgramStates?.[programId];
   const program = plannerState?.current.program;
   const planner = program?.planner;
   const evaluatedProgram = program ? Program_evaluate(program, state.storage.settings) : undefined;
-
-  const exercisePickerState = isEditProgram
-    ? (plannerState as IPlannerState | undefined)?.ui.exercisePicker?.state
-    : (plannerState as IPlannerExerciseState | undefined)?.ui.exercisePickerState;
+  const exercisePickerState = plannerState?.ui.exercisePicker?.state;
 
   const plannerExercise =
     exerciseKey && evaluatedProgram
@@ -148,86 +91,31 @@ export function NavModalEditProgramExercisePicker(): JSX.Element {
   const plannerStateRef = useRef(plannerState);
   plannerStateRef.current = plannerState;
 
-  const { programPlannerDispatch, pickerDispatch, stopIsUndoing } = useMemo(() => {
-    if (isEditProgram) {
-      const base = buildPlannerDispatch(
-        dispatch,
-        lb<IState>().p("editProgramStates").p(programId),
-        () => plannerStateRef.current as IPlannerState
-      );
-      return {
-        programPlannerDispatch: buildCustomLensDispatch(
-          base,
-          lb<IPlannerState>().p("current").p("program").pi("planner")
-        ),
-        pickerDispatch: buildCustomLensDispatch(base, lb<IPlannerState>().p("ui").pi("exercisePicker").p("state")),
-        stopIsUndoing: () => {
-          base(
-            [
-              lb<IPlannerState>()
-                .p("ui")
-                .recordModify((ui) => ({ ...ui, isUndoing: false })),
-            ],
-            "stop-is-undoing"
-          );
-        },
-      };
-    } else {
-      const base = buildPlannerDispatch(
-        dispatch,
-        lb<IState>().p("editProgramExerciseStates").p(exerciseStateKey!),
-        () => plannerStateRef.current as IPlannerExerciseState
-      );
-      return {
-        programPlannerDispatch: buildCustomLensDispatch(
-          base,
-          lb<IPlannerExerciseState>().p("current").p("program").pi("planner")
-        ),
-        pickerDispatch: buildCustomLensDispatch(base, lb<IPlannerExerciseState>().p("ui").pi("exercisePickerState")),
-        stopIsUndoing: () => {
-          base(
-            [
-              lb<IPlannerExerciseState>()
-                .p("ui")
-                .recordModify((ui) => ({ ...ui, isUndoing: false })),
-            ],
-            "stop-is-undoing"
-          );
-        },
-      };
-    }
-  }, [dispatch, programId, exerciseStateKey, isEditProgram]);
-
-  const onNewKey = useCallback(
-    (newKey: string): void => {
-      if (isEditProgram || !exerciseStateKey) {
-        return;
-      }
-      const oldStateKey = exerciseStateKey;
-      const newStateKey = `${programId}_${newKey}`;
-      updateState(
-        dispatch,
-        [
-          lb<IState>()
-            .p("editProgramExerciseStates")
-            .recordModify((states) => {
-              const currentState = states[oldStateKey];
-              if (!currentState) {
-                return states;
-              }
-              return {
-                ...states,
-                [oldStateKey]: { ...currentState, ui: { ...currentState.ui, pendingNewKey: newKey } },
-                [newStateKey]: { ...currentState, ui: { ...currentState.ui, exercisePickerState: undefined } },
-              };
-            }),
-        ],
-        "Update exercise key"
-      );
-    },
-    [dispatch, isEditProgram, exerciseStateKey, programId]
-  );
-  const onNewKeyOrUndefined = !isEditProgram && exerciseStateKey ? onNewKey : undefined;
+  const { base, programPlannerDispatch, pickerDispatch, stopIsUndoing } = useMemo(() => {
+    const plannerBase = buildPlannerDispatch(
+      dispatch,
+      lb<IState>().p("editProgramStates").p(programId),
+      () => plannerStateRef.current as IPlannerState
+    );
+    return {
+      base: plannerBase,
+      programPlannerDispatch: buildCustomLensDispatch(
+        plannerBase,
+        lb<IPlannerState>().p("current").p("program").pi("planner")
+      ),
+      pickerDispatch: buildCustomLensDispatch(plannerBase, lb<IPlannerState>().p("ui").pi("exercisePicker").p("state")),
+      stopIsUndoing: () => {
+        plannerBase(
+          [
+            lb<IPlannerState>()
+              .p("ui")
+              .recordModify((ui) => ({ ...ui, isUndoing: false })),
+          ],
+          "stop-is-undoing"
+        );
+      },
+    };
+  }, [dispatch, programId]);
 
   const settingsRef = useRef(state.storage.settings);
   settingsRef.current = state.storage.settings;
@@ -238,36 +126,14 @@ export function NavModalEditProgramExercisePicker(): JSX.Element {
   const plannerExerciseRef = useRef(plannerExercise);
   plannerExerciseRef.current = plannerExercise;
 
+  const clearExercisePicker = useCallback((): void => {
+    base(lb<IPlannerState>().p("ui").p("exercisePicker").record(undefined), "Close exercise picker");
+  }, [base]);
+  useClearOnModalRemove(clearExercisePicker);
+
   const onClose = useCallback((): void => {
-    if (isEditProgram) {
-      const base = buildPlannerDispatch(
-        dispatch,
-        lb<IState>().p("editProgramStates").p(programId),
-        () => plannerStateRef.current as IPlannerState
-      );
-      base(lb<IPlannerState>().p("ui").p("exercisePicker").record(undefined), "Close exercise picker");
-    } else if (exerciseStateKey) {
-      updateState(
-        dispatch,
-        [
-          lb<IState>()
-            .p("editProgramExerciseStates")
-            .recordModify((states) => {
-              const current = states[exerciseStateKey];
-              if (!current) {
-                return states;
-              }
-              return {
-                ...states,
-                [exerciseStateKey]: { ...current, ui: { ...current.ui, exercisePickerState: undefined } },
-              };
-            }),
-        ],
-        "Close exercise picker"
-      );
-    }
     navigation.goBack();
-  }, [dispatch, isEditProgram, exerciseStateKey, programId, navigation]);
+  }, [navigation]);
 
   const onChoose = useCallback(
     (selectedExercises: IExercisePickerSelectedExercise[]) => {
@@ -282,13 +148,13 @@ export function NavModalEditProgramExercisePicker(): JSX.Element {
         plannerExerciseRef.current,
         dayData,
         change,
+        variationIndex,
         programPlannerDispatch,
-        stopIsUndoing,
-        onNewKeyOrUndefined
+        stopIsUndoing
       );
       onClose();
     },
-    [dayData, change, programPlannerDispatch, stopIsUndoing, onNewKeyOrUndefined, onClose]
+    [dayData, change, variationIndex, programPlannerDispatch, stopIsUndoing, onClose]
   );
 
   const onChangeCustomExercise = useCallback(

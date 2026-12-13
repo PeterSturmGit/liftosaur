@@ -4,23 +4,14 @@ import type { EventEmitter } from "react-native/Libraries/Types/CodegenTypes";
 import { TurboModuleRegistry } from "react-native";
 
 export type WorkoutMirroringEvent = {
-  type: "heartRate" | "stateChanged" | "ended" | "failed";
+  type: string;
   heartRate?: number;
-  isWatchWorkoutActive?: boolean;
-  didStartWatchWorkout?: boolean;
-  error?: string;
+  measuredAt?: number;
+  source?: string;
 };
 
 export interface Spec extends TurboModule {
-  startWatchWorkout(): Promise<boolean>;
-  pauseWatchWorkout(): Promise<void>;
-  resumeWatchWorkout(): Promise<void>;
-  endWatchWorkout(): Promise<void>;
-  resetWatchWorkoutState(): Promise<void>;
-
-  isHealthKitAvailable(): boolean;
-  isWatchWorkoutActive(): boolean;
-  didStartWatchWorkout(): boolean;
+  setDesiredWorkout(workoutId: number, status: string, expectWatch: boolean): void;
 
   flushPendingEvents(): Promise<void>;
 

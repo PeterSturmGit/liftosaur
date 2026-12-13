@@ -46,21 +46,25 @@ Bench Press / 1x5, 1x3, 1x1, 5x5
 
 That would be 8 sets total - first 5 reps, then 3 reps, 1 rep, and then 5 sets of 5 reps.
 
-If you don't specify the weight, it'll use the weight calculated from
-<abbr title="RPE - Rate of Perceived Exertion - is a way to measure how close you are to failure. It's a scale from 1 to 10, where 1 is very easy, and 10 is failure.">RPE</abbr>
-tables, like [this one](/blog/images/rpetable.png). By default it'll assume you want to do exercises til failure (@10 RPE), so e.g. if you write:
+If you specify neither the weight nor the
+<abbr title="RPE - Rate of Perceived Exertion - is a way to measure how close you are to failure. It's a scale from 1 to 10, where 1 is very easy, and 10 is failure.">RPE</abbr>,
+like here:
 
 {% plannercode %}
 Bench Press / 3x12
 {% endplannercode %}
 
-It'll check in the RPE table that for if you want to do 12 reps til failure (@10 RPE), you probably should use 65% of 1RM, so it'll set the weight to 65% of 1RM under the hood. If you don't want to go to full failure, you can specify desired RPE:
+then the weight field will be empty during the workout, and you'll have to enter the weight yourself to finish a set.
+
+But if you specify the RPE, the weight will be calculated from RPE tables, like [this one](/blog/images/rpetable.png). So, if you write:
 
 {% plannercode %}
 Bench Press / 3x12 @8
 {% endplannercode %}
 
-Then the weight would be lower - 60%. You can specify the weight explicitly, as a percentage of 1RM, like this:
+it'll check in the RPE table that for 12 reps at @8 RPE you probably should use 60% of 1RM, so it'll set the weight to 60% of 1RM under the hood. @10 RPE means going til failure - for 12 reps that'd be 65% of 1RM.
+
+You can specify the weight explicitly, as a percentage of 1RM, like this:
 
 {% plannercode %}
 Bench Press / 3x12 80%
@@ -231,8 +235,7 @@ By default, it will add some warmups, but if you want to change that, you can us
 Squat / 5x5 / warmup: 1x5 45lb, 1x5 135lb, 1x3 80%
 {% endplannercode %}
 
-Syntax is very similar to the regular sets x reps, but you cannot specify timer and RPE there. Also, percentages are not
-1RM percentages, but percentages of the weight of the first set. 
+Syntax is very similar to the regular sets x reps. Percentages are not 1RM percentages, but percentages of the weight of the first working set. You can give each warmup set its own rest time, like `1x5 50% 30s`, but you can't specify RPE there. A `warmup:` also applies to the same day in later weeks, until another `warmup:` replaces it.
 
 If you don't want warmups at all, you can specify `warmup: none`:
 
@@ -345,7 +348,7 @@ Squat / 3x8 / progress: lp(5lb, 2)
 /// increase by 5lb after 2 successful attempts, and already had 1 successful attempt
 Squat / 3x8 / progress: lp(5lb, 2, 1)
 
-/// increase by 5lb after 1 successful attempt, and decrease by 10lb after 3 unsuccessful
+/// increase by 5lb after 2 successful attempt, and decrease by 10lb after 3 unsuccessful
 Squat / 3x8 / progress: lp(5lb, 2, 1, 10lb, 3)
 
 /// You can also use percentages for increase (instead of absolute values)
@@ -938,6 +941,18 @@ But assigning new values is only allowed to the following:
 
 So, to change the 2nd set, you do `weights[2] = 60lb`, and to change all sets, you do `weights = 50lb`.
 You **cannot** change the sets that already completed, if you try that, it'd be ignored.
+
+There is one exception. `timers[setIndex]` changes the rest timer of the set you just tapped. The script runs before the rest timer starts, so the new value is used for the rest right after that set. For example, add a minute of rest for every rep you missed:
+
+```
+Bicep Curl / 3x5 30lb 180s / update: custom() {~
+  if (setIndex > 0) {
+    timers[setIndex] = 180 + 60 * (reps[setIndex] - completedReps[setIndex])
+  }
+~}
+```
+
+Use `=` with the full value here, not `+=`. If you untap the set and tap it again, the script runs again, and `+=` would add the extra rest twice.
 
 You cannot change other set variations, weeks or days, so syntax like `weights[1:2:3:4]` is not allowed, you can only do `weights` or `weights[1]`.
 

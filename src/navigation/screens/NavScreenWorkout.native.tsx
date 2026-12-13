@@ -99,12 +99,14 @@ export function NavScreenSubscription(): JSX.Element {
   return (
     <ScreenSubscriptionComponent
       history={untrack(state.storage.history)}
-      prices={untrack(state.prices)}
+      prices={untrack({ ...state.storage.subscriptionPrices, ...state.prices })}
       offers={untrack(state.offers)}
       appleOffer={untrack(state.appleOffer)}
       googleOffer={untrack(state.googleOffer)}
       subscription={untrack(state.storage.subscription)}
       subscriptionLoading={state.subscriptionLoading}
+      subscriptionStatus={state.subscriptionStatus}
+      ownedLifetime={state.ownedLifetime}
       dispatch={dispatch}
       navCommon={navCommon}
     />

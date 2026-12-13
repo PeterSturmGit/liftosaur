@@ -10,7 +10,7 @@ import {
 
 test("negative weights", async ({ page }) => {
   await page.goto(startpage + "?skipintro=1");
-  PlaywrightUtils_disableTours(page);
+  await PlaywrightUtils_disableTours(page);
   await PlaywrightUtils_createProgram(page, "My Program");
 
   await page.getByTestId("tab-edit").click();
@@ -33,7 +33,7 @@ Triceps Dip, Leverage Machine / 2x3-5 -20lb / progress: lp(30lb)`
 
   await page.getByTestId("bottom-sheet").getByTestId("start-workout").click();
 
-  await expect(page.getByTestId("input-set-weight-field").nth(0)).toHaveText("-40");
+  await expect(page.getByTestId("input-set-weight-field").nth(0)).toHaveText("-40lb");
   await expect(page.getByTestId("input-set-weight-field").nth(1)).toHaveText("-40");
 
   await PlaywrightUtils_finishExercise(page, "pull-up", [1, 1]);

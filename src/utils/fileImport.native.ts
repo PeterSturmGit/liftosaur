@@ -1,4 +1,5 @@
 import { pick, types } from "@react-native-documents/picker";
+import { Platform } from "react-native";
 import RNFS from "react-native-fs";
 import { Dialog_alert, Dialog_confirm } from "./dialog";
 

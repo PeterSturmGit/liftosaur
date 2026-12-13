@@ -5,12 +5,14 @@ import {
   IPlannerProgramExerciseGlobals,
   IPlannerProgramExerciseSet,
   IPlannerProgramExerciseSetVariation,
+  IPlannerProgramExerciseVariation,
   IPlannerProgramExerciseWithType,
   IPlannerProgramExerciseWarmupSet,
   IProgramExerciseProgress,
   IProgramExerciseProgressType,
 } from "./types";
 import { IPlannerEvalResult, PlannerExerciseEvaluator } from "../plannerExerciseEvaluator";
+import type { IPlannerErrorDetails } from "../../../syntaxErrorTypes";
 import { ObjectUtils_clone, ObjectUtils_filter, ObjectUtils_values } from "../../../utils/object";
 import {
   Weight_rpeMultiplier,
@@ -26,7 +28,6 @@ import {
   IDayData,
   IHistoryEntry,
   IPercentage,
-  IProgramExerciseWarmupSet,
   IProgramState,
   IProgramStateMetadata,
   ISettings,
@@ -35,13 +36,10 @@ import {
 import {
   equipmentName,
   IExercise,
-  warmupValues,
   Exercise_findByName,
   Exercise_get,
   Exercise_fullName,
 } from "../../../models/exercise";
-import { ProgramExercise_groupWarmupsSets } from "../../../models/programExercise";
-import { MathUtils_roundTo0005 } from "../../../utils/math";
 import { UidFactory_generateUid } from "../../../utils/generator";
 import { PlannerKey_fromExerciseType } from "../plannerKey";
 import { CollectionUtils_compact, CollectionUtils_groupByExpr } from "../../../utils/collection";
@@ -107,35 +105,7 @@ export function PlannerProgramExercise_setVariations(
 export function PlannerProgramExercise_warmups(
   exercise: IPlannerProgramExercise
 ): IPlannerProgramExerciseWarmupSet[] | undefined {
-  return exercise.warmupSets || exercise.reuse?.exercise?.warmupSets;
-}
-
-export function PlannerProgramExercise_programWarmups(
-  exercise: IPlannerProgramExercise,
-  settings: ISettings
-): IProgramExerciseWarmupSet[] | undefined {
-  const exerciseWarmups = PlannerProgramExercise_warmups(exercise);
-  if (exerciseWarmups == null) {
-    return undefined;
-  }
-  const sets: IProgramExerciseWarmupSet[] = [];
-  for (const ws of exerciseWarmups) {
-    for (let i = 0; i < ws.numberOfSets; i += 1) {
-      let value: IWeight | number | undefined = ws.percentage ? ws.percentage / 100 : undefined;
-      if (value == null) {
-        value = ws.weight;
-      }
-      if (value == null) {
-        value = MathUtils_roundTo0005(Weight_rpeMultiplier(ws.reps, 4));
-      }
-      sets.push({
-        reps: ws.reps,
-        value,
-        threshold: Weight_build(0, settings.units),
-      });
-    }
-  }
-  return sets;
+  return exercise.resolvedWarmups?.sets ?? exercise.warmupSets ?? exercise.reuse?.exercise?.warmupSets;
 }
 
 export function PlannerProgramExercise_toUsed(
@@ -166,6 +136,9 @@ export function PlannerProgramExercise_evaluateSetVariations(
           minrep: aSet.repRange.minrep,
           weight: aSet.weight ? aSet.weight : aSet.percentage ? Weight_buildPct(aSet.percentage) : undefined,
           timer: aSet.timer,
+          setTimer: aSet.setTimer,
+          isOverflowSetTimer: aSet.isOverflowSetTimer,
+          auto: aSet.auto,
           rpe: aSet.rpe,
           logRpe: !!aSet.logRpe,
           label: aSet.label,
@@ -198,6 +171,14 @@ export function PlannerProgramExercise_sets(
     const set: IPlannerProgramExerciseSet = ObjectUtils_clone(aSet);
     set.rpe = currentGlobals.rpe != null ? currentGlobals.rpe : (set.rpe ?? reusedGlobals.rpe);
     set.timer = currentGlobals.timer != null ? currentGlobals.timer : (set.timer ?? reusedGlobals.timer);
+    set.setTimer = currentGlobals.setTimer != null ? currentGlobals.setTimer : (set.setTimer ?? reusedGlobals.setTimer);
+    // The overflow `+` modifier is part of the set timer, so a global/override that sets the set timer
+    // also dictates the overflow flag (absent `+` means off) - it must not leak from the reused exercise.
+    set.isOverflowSetTimer =
+      currentGlobals.setTimer != null
+        ? !!currentGlobals.isOverflowSetTimer
+        : (set.isOverflowSetTimer ?? reusedGlobals.isOverflowSetTimer);
+    set.auto = currentGlobals.auto != null ? currentGlobals.auto : (set.auto ?? reusedGlobals.auto);
     if (currentGlobals.weight != null || currentGlobals.percentage != null) {
       if (currentGlobals.weight != null) {
         set.weight = currentGlobals.weight;
@@ -220,28 +201,6 @@ export function PlannerProgramExercise_sets(
       : (set.askWeight ?? reusedGlobals.askWeight));
     return set;
   });
-}
-
-export function PlannerProgramExercise_defaultWarmups(
-  exercise: IExercise,
-  settings: ISettings
-): IPlannerProgramExerciseWarmupSet[] {
-  const warmupSets = (exercise?.defaultWarmup && warmupValues(settings.units)[exercise.defaultWarmup]) || [];
-  const result: IPlannerProgramExerciseWarmupSet[] = [];
-  if (warmupSets) {
-    const groups = ProgramExercise_groupWarmupsSets(warmupSets);
-    for (const group of groups) {
-      const first = group[0];
-      const length = group[1];
-      result.push({
-        type: "warmup",
-        numberOfSets: length,
-        reps: first.reps,
-        percentage: typeof first.value === "number" ? first.value * 100 : first.value.value,
-      });
-    }
-  }
-  return result;
 }
 
 export function PlannerProgramExercise_repeatToRangeStr(plannerExercise: IPlannerProgramExercise): string {
@@ -272,7 +231,7 @@ export function PlannerProgramExercise_warmupSetsToDisplaySets(
           ? `${set.percentage}%`
           : set.weight?.value != null
             ? set.weight.value.toString()
-            : `${Math.round(Weight_rpeMultiplier(set.reps, 10) * 100)}%`;
+            : `${Math.round(Weight_rpeMultiplier(set.reps, 10, "rts") * 100)}%`;
       displaySets.push({
         reps: `${set.reps}`,
         weight: weight,
@@ -288,7 +247,7 @@ export function PlannerProgramExercise_uniqueKey(exercise: IPlannerProgramExerci
 }
 
 export function PlannerProgramExercise_uniqueSetKey(set: IPlannerProgramExerciseEvaluatedSet): string {
-  return `${set.minrep}-${set.maxrep}-${set.isAmrap}-${set.weight?.value}${set.weight?.unit}${set.askWeight}-${set.rpe}${set.logRpe}-${set.timer}`;
+  return `${set.minrep}-${set.maxrep}-${set.isAmrap}-${set.weight?.value}${set.weight?.unit}${set.askWeight}-${set.rpe}${set.logRpe}-${set.timer}-${set.setTimer}${set.isOverflowSetTimer}${set.auto}`;
 }
 
 export function PlannerProgramExercise_evaluatedSetsToDisplaySets(
@@ -310,6 +269,9 @@ export function PlannerProgramExercise_evaluatedSetsToDisplaySets(
       unit,
       askWeight: set.askWeight,
       timer: set.timer,
+      setTimer: set.setTimer,
+      isOverflowSetTimer: set.isOverflowSetTimer,
+      auto: set.auto,
     });
   }
   return Reps_groupDisplaySets(displaySets);
@@ -344,6 +306,9 @@ export function PlannerProgramExercise_setsToDisplaySets(
         unit,
         askWeight: set.askWeight,
         timer: set.timer,
+        setTimer: set.setTimer,
+        isOverflowSetTimer: set.isOverflowSetTimer,
+        auto: set.auto,
       });
     }
   }
@@ -379,6 +344,18 @@ export function PlannerProgramExercise_currentEvaluatedSetVariation(
   return exercise.evaluatedSetVariations[index];
 }
 
+export function PlannerProgramExercise_currentExerciseVariationIndex(exercise: IPlannerProgramExercise): number {
+  const index = (exercise.exerciseVariations ?? []).findIndex((v) => v.isCurrent);
+  return index === -1 ? 0 : index;
+}
+
+export function PlannerProgramExercise_currentExerciseVariation(
+  exercise: IPlannerProgramExercise
+): IPlannerProgramExerciseVariation | undefined {
+  const index = PlannerProgramExercise_currentExerciseVariationIndex(exercise);
+  return exercise.exerciseVariations?.[index];
+}
+
 export function PlannerProgramExercise_currentDescription(exercise: IPlannerProgramExercise): string | undefined {
   const index = PlannerProgramExercise_currentDescriptionIndex(exercise);
   return exercise.descriptions.values[index]?.value;
@@ -407,6 +384,9 @@ export function PlannerProgramExercise_addSet(
         askWeight: lastSet.askWeight || false,
         rpe: lastSet.rpe,
         timer: lastSet.timer,
+        setTimer: lastSet.setTimer,
+        isOverflowSetTimer: lastSet.isOverflowSetTimer,
+        auto: lastSet.auto,
         label: lastSet.label,
       };
       evaluatedSetVariation.sets = [...evaluatedSetVariation.sets, ObjectUtils_clone(lastEvaluatedSet)];
@@ -446,6 +426,9 @@ export function PlannerProgramExercise_numberOfSetsThisWeek(exerciseName: string
 }
 
 export function PlannerProgramExercise_getProgressScript(exercise: IPlannerProgramExercise): string | undefined {
+  if (exercise.progress?.type === "none") {
+    return undefined;
+  }
   return (
     exercise.progress?.script ??
     exercise.progress?.reuse?.exercise?.progress?.script ??
@@ -467,14 +450,26 @@ export function PlannerProgramExercise_isReusingSetsProgress(exercise: IPlannerP
   );
 }
 
-export function PlannerProgramExercise_getState(exercise: IPlannerProgramExercise): IProgramState {
+// `visited` only matters while a program is being evaluated: PlannerEvaluator_checkReuseLoops
+// rejects reuse loops, but it can't run until every reuse is wired, and the evaluator calls this
+// before then. Without the guard a loop is an unbounded recursion that kills the whole process
+// instead of failing that one program.
+export function PlannerProgramExercise_getState(
+  exercise: IPlannerProgramExercise,
+  visited?: Set<IPlannerProgramExercise>
+): IProgramState {
   if (exercise.progress?.state && !exercise.progress.reuse) {
     return exercise.progress.state;
   } else {
+    const seen = visited ?? new Set<IPlannerProgramExercise>();
+    if (seen.has(exercise)) {
+      return {};
+    }
+    seen.add(exercise);
     const originalState = exercise.progress?.reuse?.exercise
-      ? PlannerProgramExercise_getState(exercise.progress.reuse.exercise)
+      ? PlannerProgramExercise_getState(exercise.progress.reuse.exercise, seen)
       : exercise.reuse?.exercise
-        ? PlannerProgramExercise_getState(exercise.reuse.exercise)
+        ? PlannerProgramExercise_getState(exercise.reuse.exercise, seen)
         : {};
 
     return { ...originalState, ...exercise.progress?.state };
@@ -503,14 +498,22 @@ export function PlannerProgramExercise_getOnlyChangedState(exercise: IPlannerPro
   ) as IProgramState;
 }
 
-export function PlannerProgramExercise_getStateMetadata(exercise: IPlannerProgramExercise): IProgramStateMetadata {
+export function PlannerProgramExercise_getStateMetadata(
+  exercise: IPlannerProgramExercise,
+  visited?: Set<IPlannerProgramExercise>
+): IProgramStateMetadata {
   if (exercise.progress?.stateMetadata && !exercise.progress.reuse) {
     return exercise.progress.stateMetadata;
   } else {
+    const seen = visited ?? new Set<IPlannerProgramExercise>();
+    if (seen.has(exercise)) {
+      return {};
+    }
+    seen.add(exercise);
     const originalState = exercise.progress?.reuse?.exercise
-      ? PlannerProgramExercise_getStateMetadata(exercise.progress.reuse.exercise)
+      ? PlannerProgramExercise_getStateMetadata(exercise.progress.reuse.exercise, seen)
       : exercise.reuse?.exercise
-        ? PlannerProgramExercise_getStateMetadata(exercise.reuse.exercise)
+        ? PlannerProgramExercise_getStateMetadata(exercise.reuse.exercise, seen)
         : {};
 
     return { ...originalState, ...exercise.progress?.stateMetadata };
@@ -611,7 +614,7 @@ export function PlannerProgramExercise_buildProgress(
     reuseFullname?: string;
     script?: string;
   } = {}
-): IEither<IProgramExerciseProgress, string> {
+): IEither<IProgramExerciseProgress, { message: string; details: IPlannerErrorDetails }> {
   switch (type) {
     case "none": {
       return {
@@ -720,14 +723,14 @@ for (var.i in completedReps) {
     }
     case "custom": {
       const script = opts.script;
-      let errorMessage: string | undefined;
-      const { state, stateMetadata } = PlannerExerciseEvaluator.fnArgsToStateVars(args, (message) => {
-        errorMessage = message;
+      let error: { message: string; details: IPlannerErrorDetails } | undefined;
+      const { state, stateMetadata } = PlannerExerciseEvaluator.fnArgsToStateVars(args, (message, value) => {
+        error = { message, details: { type: "invalidStateVariable", data: { value } } };
       });
-      if (errorMessage) {
+      if (error) {
         return {
           success: false,
-          error: errorMessage,
+          error,
         };
       }
       return {
@@ -811,6 +814,9 @@ export function PlannerProgramExercise_createExerciseFromEntry(
           isQuickAddSet: false,
         },
         timer: set.timer,
+        setTimer: set.setTimer,
+        isOverflowSetTimer: set.isOverflowSetTimer,
+        auto: set.auto,
         rpe: set.rpe,
         logRpe: set.logRpe,
         percentage: Weight_isPct(set.originalWeight) ? set.originalWeight.value : undefined,
@@ -822,7 +828,7 @@ export function PlannerProgramExercise_createExerciseFromEntry(
   const groupedWarmupSets = CollectionUtils_compact(
     ObjectUtils_values(
       CollectionUtils_groupByExpr(entry.warmupSets, (set) => {
-        return `${set.completedReps ?? set.reps}-${(set.completedWeight ?? set.weight ?? { value: "" }).value}`;
+        return `${set.completedReps ?? set.reps}-${(set.completedWeight ?? set.weight ?? { value: "" }).value}-${set.timer ?? ""}`;
       })
     )
   );
@@ -839,16 +845,19 @@ export function PlannerProgramExercise_createExerciseFromEntry(
     order: 0,
     text: "",
     tags: [],
+    superset: entry.superset != null ? { name: entry.superset } : undefined,
     equipment,
     name,
     line: 1,
     evaluatedSetVariations: [],
     setVariations: setVariations,
+    exerciseVariations: [{ exerciseType, name, isCurrent: true }],
     warmupSets: groupedWarmupSets.map((group) => ({
       type: "warmup",
       numberOfSets: group.length,
       reps: group[0]?.completedReps ?? group[0]?.reps ?? 1,
       weight: group[0]?.completedWeight ?? group[0]?.weight,
+      timer: group[0]?.timer,
     })),
     descriptions: { values: [] },
     globals: {},

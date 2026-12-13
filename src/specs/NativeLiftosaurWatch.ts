@@ -38,12 +38,11 @@ export type WatchAuth = {
 
 export interface Spec extends TurboModule {
   sendStorageToWatch(filteredStorageJson: string): Promise<void>;
+  sendStorageAckToWatch(historyIds: string[]): Promise<void>;
   sendAuthToWatch(auth: WatchAuth): Promise<void>;
   sendNoAuthToWatch(): Promise<void>;
   sendClearAuthToWatch(): Promise<void>;
   clearWatchStorage(): Promise<void>;
-  sendFinishWorkoutToWatch(): Promise<boolean>;
-  sendDiscardWorkoutToWatch(): Promise<void>;
   requestWatchLogs(): Promise<string>;
 
   isWatchPaired(): boolean;

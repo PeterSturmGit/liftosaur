@@ -4,6 +4,7 @@ import { ObjectUtils_mapValues, ObjectUtils_filter } from "../../src/utils/objec
 import { Utils_getEnv } from "../utils";
 import { IDI } from "../utils/di";
 import { AffiliateDao } from "./affiliateDao";
+import { ILogSummary, ILogSummaryRow, LogSummary_ofUser } from "../utils/logSummary";
 
 export const logTableNames = {
   dev: {
@@ -29,6 +30,8 @@ export interface ILogDao {
   month: number;
   day: number;
   referrer?: string;
+  landingPage?: string;
+  detail?: string;
 }
 
 export class LogDao {
@@ -57,6 +60,45 @@ export class LogDao {
       attrs: { "#month": "month", "#year": "year" },
       values: { ":month": month, ":year": year },
     });
+  }
+
+  public async getUserIdsWithActionInMonth(year: number, month: number, action: string): Promise<string[]> {
+    const env = Utils_getEnv();
+    const rows = await this.di.dynamo.query<Pick<ILogDao, "userId">>({
+      tableName: logTableNames[env].logs,
+      indexName: logTableNames[env].logsDate,
+      expression: "#month = :month AND #year = :year",
+      filterExpression: "#action = :action",
+      projection: "#userId",
+      attrs: { "#month": "month", "#year": "year", "#action": "action", "#userId": "userId" },
+      values: { ":month": month, ":year": year, ":action": action },
+    });
+    return rows.map((r) => r.userId);
+  }
+
+  public async getSummariesForUsers(userIds: string[]): Promise<ILogSummary[]> {
+    const env = Utils_getEnv();
+    const summaries: ILogSummary[] = [];
+    for (const group of CollectionUtils_inGroupsOf(50, userIds)) {
+      const groupSummaries = await Promise.all(
+        group.map(async (userId) => {
+          const rows = await this.di.dynamo.query<ILogSummaryRow>({
+            tableName: logTableNames[env].logs,
+            expression: "userId = :userId",
+            projection: "#action, #ts, #subscriptions",
+            attrs: { "#action": "action", "#ts": "ts", "#subscriptions": "subscriptions" },
+            values: { ":userId": userId },
+          });
+          return LogSummary_ofUser(userId, rows);
+        })
+      );
+      for (const summary of groupSummaries) {
+        if (summary != null) {
+          summaries.push(summary);
+        }
+      }
+    }
+    return summaries;
   }
 
   public async getFirstEventTimestamp(userId: string): Promise<number | undefined> {
@@ -96,15 +138,38 @@ export class LogDao {
     return results;
   }
 
+  // Best-effort write of a server-initiated action row (optionally stamping the first-touch landing
+  // page). Used to link a phone account to its SEO origin at web sign-in / add-to-account time, so it
+  // must never throw and break the underlying request.
+  public async recordAction(userId: string, action: string, landingPage?: string): Promise<void> {
+    try {
+      await this.increment(userId, action, { name: "web" }, [], undefined, undefined, landingPage);
+    } catch (e) {
+      this.di.log.log("Failed to record log action", action, e);
+    }
+  }
+
   public async increment(
     userId: string,
     action: string,
     platform: { name: string; version?: string },
     subscriptions: ("apple" | "google")[],
     maybeAffiliates?: Partial<Record<string, IAffiliateData>>,
-    referrer?: string
+    referrer?: string,
+    landingPage?: string,
+    detail?: string
   ): Promise<void> {
     const env = Utils_getEnv();
+    // Only write landingPage when present so cookieless calls (e.g. native app) don't overwrite the
+    // first-touch value captured from the web cookie.
+    const landingPageExpr = landingPage ? ", #landingPage = :landingPage" : "";
+    const landingPageAttrs: Record<string, string> = landingPage ? { "#landingPage": "landingPage" } : {};
+    const landingPageValues: Record<string, string> = landingPage ? { ":landingPage": landingPage } : {};
+    // Same guard for detail: only write when present so unrelated increments to the same (user,action)
+    // row don't clobber a previously-captured value.
+    const detailExpr = detail != null ? ", #detail = :detail" : "";
+    const detailAttrs: Record<string, string> = detail != null ? { "#detail": "detail" } : {};
+    const detailValues: Record<string, string> = detail != null ? { ":detail": detail } : {};
     const item = await this.di.dynamo.get<ILogDao>({ tableName: logTableNames[env].logs, key: { userId, action } });
     const itemProgramAffiliates = item?.affiliates || {};
     const programAffiliates = ObjectUtils_mapValues(
@@ -164,7 +229,9 @@ export class LogDao {
         tableName: logTableNames[env].logs,
         key: { userId, action },
         expression:
-          "SET #ts = :timestamp, #cnt = :cnt, #affiliates = :affiliates, #affiliatesCoupons = :affiliatesCoupons, #platforms = :platforms, #subscriptions = :subscriptions, #year = :year, #month = :month, #day = :day, #referrer = :referrer",
+          "SET #ts = :timestamp, #cnt = :cnt, #affiliates = :affiliates, #affiliatesCoupons = :affiliatesCoupons, #platforms = :platforms, #subscriptions = :subscriptions, #year = :year, #month = :month, #day = :day, #referrer = :referrer" +
+          landingPageExpr +
+          detailExpr,
         attrs: {
           "#ts": "ts",
           "#cnt": "cnt",
@@ -176,6 +243,8 @@ export class LogDao {
           "#month": "month",
           "#day": "day",
           "#referrer": "referrer",
+          ...landingPageAttrs,
+          ...detailAttrs,
         },
         values: {
           ":timestamp": Date.now(),
@@ -188,6 +257,8 @@ export class LogDao {
           ":month": month,
           ":day": day,
           ":referrer": referrer || "",
+          ...landingPageValues,
+          ...detailValues,
         },
       });
     } else {
@@ -195,7 +266,9 @@ export class LogDao {
         tableName: logTableNames[env].logs,
         key: { userId, action },
         expression:
-          "SET #ts = :timestamp, #cnt = :cnt, #platforms = :platforms, #subscriptions = :subscriptions, #year = :year, #month = :month, #day = :day, #referrer = :referrer",
+          "SET #ts = :timestamp, #cnt = :cnt, #platforms = :platforms, #subscriptions = :subscriptions, #year = :year, #month = :month, #day = :day, #referrer = :referrer" +
+          landingPageExpr +
+          detailExpr,
         attrs: {
           "#ts": "ts",
           "#cnt": "cnt",
@@ -205,6 +278,8 @@ export class LogDao {
           "#month": "month",
           "#day": "day",
           "#referrer": "referrer",
+          ...landingPageAttrs,
+          ...detailAttrs,
         },
         values: {
           ":timestamp": Date.now(),
@@ -215,6 +290,8 @@ export class LogDao {
           ":month": month,
           ":day": day,
           ":referrer": referrer || "",
+          ...landingPageValues,
+          ...detailValues,
         },
       });
     }

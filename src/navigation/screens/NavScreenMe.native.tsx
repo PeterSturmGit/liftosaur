@@ -2,11 +2,15 @@ import React, { useMemo } from "react";
 import { View } from "react-native";
 import { useRoute } from "@react-navigation/native";
 import { useTrackedState, useTrackedDispatch, untrack } from "../TrackedStateContext";
-import { buildNavCommon } from "../utils";
+import { buildNavCommon, programEditsOfExistingPrograms } from "../utils";
 import { NavScreenContent } from "../NavScreenContent";
 import { ScreenSettings as ScreenSettingsComponent } from "../../components/screenSettings";
 import { ScreenTimers as ScreenTimersComponent } from "../../components/screenTimers";
+import { ScreenRm1Formula } from "../../components/screenRm1Formula";
+import { Rm1Formula_fromSettings } from "../../models/rm1Formula";
+import { ScreenNotifications } from "../../components/screenNotifications";
 import { ScreenEquipment } from "../../components/screenEquipment";
+import { ScreenEquipmentDetail } from "../../components/screenEquipmentDetail";
 import { ScreenGyms as ScreenGymsComponent } from "../../components/screenGyms";
 import { ScreenAppleHealthSettings as ScreenAppleHealthSettingsComponent } from "../../components/screenAppleHealthSettings";
 import { ScreenGoogleHealthSettings as ScreenGoogleHealthSettingsComponent } from "../../components/screenGoogleHealthSettings";
@@ -14,12 +18,14 @@ import { ScreenMuscleGroups as ScreenMuscleGroupsComponent } from "../../compone
 import { ScreenApiKeys as ScreenApiKeysComponent } from "../../components/screenApiKeys";
 import { ScreenAccount as ScreenAccountComponent } from "../../components/screenAccount";
 import { ScreenMeasurements as ScreenMeasurementsComponent } from "../../components/screenMeasurements";
+import { ScreenSleepNutrition as ScreenSleepNutritionComponent } from "../../components/screenSleepNutrition";
 import { ScreenStats as ScreenStatsComponent } from "../../components/screenStats";
 import { ScreenExercises as ScreenExercisesComponent } from "../../components/screenExercises";
+import { SocialState_pendingRequestCount, SocialState_unseenProgramEdits } from "../../models/socialState";
 import { ScreenExerciseStats as ScreenExerciseStatsComponent } from "../../components/screenExerciseStats";
 import { ScreenRecentImports as ScreenRecentImportsComponent } from "../../components/screenRecentImports";
 import { ScreenImportPreview as ScreenImportPreviewComponent } from "../../components/screenImportPreview";
-import { Program_getProgram } from "../../models/program";
+import { Program_getCurrentOrEmpty, Program_getProgram } from "../../models/program";
 import { Exercise_find, Exercise_toKey } from "../../models/exercise";
 import { Equipment_getEquipmentOfGym } from "../../models/equipment";
 import { Thunk_pullScreen } from "../../ducks/thunks";
@@ -38,6 +44,8 @@ export function NavScreenSettings(): React.JSX.Element {
   const currentProgramId = state.storage.currentProgramId;
   const currentProgram = untrack(currentProgramId != null ? Program_getProgram(state, currentProgramId) : undefined);
   const isOngoingProgress = (state.storage.progress?.length ?? 0) > 0;
+  const pendingFollowRequests = SocialState_pendingRequestCount(state.social, state.user?.id);
+  const unseenProgramEdits = SocialState_unseenProgramEdits(programEditsOfExistingPrograms(state));
   const navCommon = useMemo(
     () => ({
       loading,
@@ -46,8 +54,10 @@ export function NavScreenSettings(): React.JSX.Element {
       isOngoingProgress,
       stats,
       userId: user?.id,
+      pendingFollowRequests,
+      unseenProgramEdits,
     }),
-    [loading, currentProgram, settings, isOngoingProgress, stats, user]
+    [loading, currentProgram, settings, isOngoingProgress, stats, user, pendingFollowRequests, unseenProgramEdits]
   );
   return (
     <View className="flex-1 bg-background-default">
@@ -80,7 +90,27 @@ export function NavScreenAccount(): React.JSX.Element {
           dispatch={dispatch}
           email={state.user?.email}
           userId={state.user?.id}
+          nosync={state.nosync}
           storage={untrack(state.storage)}
+          subscriptionStatus={state.subscriptionStatus}
+          subscriptionStatusLoading={state.subscriptionStatusLoading}
+          ownedLifetime={state.ownedLifetime}
+        />
+      </NavScreenContent>
+    </View>
+  );
+}
+
+export function NavScreenNotifications(): React.JSX.Element {
+  const state = useTrackedState();
+  const dispatch = useTrackedDispatch();
+  return (
+    <View className="flex-1 bg-background-default">
+      <NavScreenContent>
+        <ScreenNotifications
+          dispatch={dispatch}
+          settings={untrack(state.storage.settings)}
+          subscription={untrack(state.storage.subscription)}
         />
       </NavScreenContent>
     </View>
@@ -104,6 +134,18 @@ export function NavScreenTimers(): React.JSX.Element {
   );
 }
 
+export function NavScreenRm1Formula(): React.JSX.Element {
+  const state = useTrackedState();
+  const dispatch = useTrackedDispatch();
+  return (
+    <View className="flex-1 bg-background-default">
+      <NavScreenContent>
+        <ScreenRm1Formula dispatch={dispatch} formula={Rm1Formula_fromSettings(state.storage.settings)} />
+      </NavScreenContent>
+    </View>
+  );
+}
+
 export function NavScreenPlates(): React.JSX.Element {
   const state = useTrackedState();
   const dispatch = useTrackedDispatch();
@@ -119,6 +161,22 @@ export function NavScreenPlates(): React.JSX.Element {
         selectedGymId={state.selectedGymId}
         dispatch={dispatch}
         settings={untrack(state.storage.settings)}
+      />
+    </View>
+  );
+}
+
+export function NavScreenEquipmentDetail(): React.JSX.Element {
+  const state = useTrackedState();
+  const dispatch = useTrackedDispatch();
+  const route = useRoute<{ key: string; name: "equipmentDetail"; params: { gymId: string; equipmentId: string } }>();
+  return (
+    <View className="flex-1 bg-background-default">
+      <ScreenEquipmentDetail
+        gymId={route.params.gymId}
+        equipmentId={route.params.equipmentId}
+        settings={state.storage.settings}
+        dispatch={dispatch}
       />
     </View>
   );
@@ -147,11 +205,8 @@ export function NavScreenExercises(): React.JSX.Element {
   const dispatch = useTrackedDispatch();
   const navCommon = untrack(buildNavCommon(state));
   const currentProgram = untrack(
-    state.storage.currentProgramId != null ? Program_getProgram(state, state.storage.currentProgramId) : undefined
+    Program_getCurrentOrEmpty(state.storage.programs, state.storage.currentProgramId)
   );
-  if (currentProgram == null) {
-    throw new Error("Opened 'exercises' screen, but 'currentProgram' is null");
-  }
   return (
     <View className="flex-1 bg-background-default">
       <NavScreenContent>
@@ -251,6 +306,25 @@ export function NavScreenMeasurements(): React.JSX.Element {
           settings={untrack(state.storage.settings)}
           stats={untrack(state.storage.stats)}
           initialKey={route.params?.key}
+        />
+      </NavScreenContent>
+    </View>
+  );
+}
+
+export function NavScreenSleepNutrition(): React.JSX.Element {
+  const state = useTrackedState();
+  const dispatch = useTrackedDispatch();
+  const navCommon = untrack(buildNavCommon(state));
+  return (
+    <View className="flex-1 bg-background-default">
+      <NavScreenContent>
+        <ScreenSleepNutritionComponent
+          navCommon={navCommon}
+          dispatch={dispatch}
+          settings={untrack(state.storage.settings)}
+          subscription={untrack(state.storage.subscription)}
+          stats={untrack(state.storage.stats)}
         />
       </NavScreenContent>
     </View>

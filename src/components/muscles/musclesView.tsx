@@ -8,15 +8,14 @@ import {
   Exercise_synergistMuscles,
   Exercise_get,
 } from "../../models/exercise";
-import { IPoints, Muscle_getScreenMusclesFromMuscle } from "../../models/muscle";
+import { IPoints, Muscle_getScreenMusclesFromMuscle, Muscle_getMuscleGroupName } from "../../models/muscle";
 import { IScreenMuscle, ISettings } from "../../types";
 import { CollectionUtils_sort, CollectionUtils_flat } from "../../utils/collection";
 import { ObjectUtils_keys } from "../../utils/object";
-import { StringUtils_capitalize } from "../../utils/string";
 import { GroupHeader } from "../groupHeader";
 import { Tabs2 } from "../tabs2";
-import { BackMusclesSvg, IMuscleStyle } from "./images/backMusclesSvg";
-import { FrontMusclesSvg } from "./images/frontMusclesSvg";
+import { BodyMapSvg } from "./images/bodyMapSvg";
+import { IMuscleStyle, MuscleMapRegions_styles } from "../../models/muscleMapRegions";
 import { MenuItem } from "../menuItem";
 
 export interface IMusclesViewProps {
@@ -69,15 +68,21 @@ export function MusclesTypeView(props: IMusclesTypeViewProps): JSX.Element {
     memo[key] = { opacity: value, fill: "#28839F" };
     return memo;
   }, {});
+  const mapStyles = MuscleMapRegions_styles(
+    props.points.screenMusclePoints[type],
+    props.points.ungroupedMusclePoints[type],
+    props.settings,
+    "#28839F"
+  );
   const exercises = ObjectUtils_keys(props.points.exercisePoints[type]).map((k) => Exercise_fromKey(k));
   return (
     <View>
       <View className="flex-row p-4">
         <View className="relative flex-1">
-          <BackMusclesSvg muscles={muscleData} contour={{ fill: "#28839F" }} />
+          <BodyMapSvg side="back" regions={mapStyles.back} baseFill="#28839F" baseOpacity={0.15} />
         </View>
         <View className="relative flex-1">
-          <FrontMusclesSvg muscles={muscleData} contour={{ fill: "#28839F" }} />
+          <BodyMapSvg side="front" regions={mapStyles.front} baseFill="#28839F" baseOpacity={0.15} />
         </View>
       </View>
       <View className="px-4">
@@ -98,7 +103,7 @@ export function MusclesTypeView(props: IMusclesTypeViewProps): JSX.Element {
             return (
               <MenuItem
                 key={muscleName}
-                name={StringUtils_capitalize(muscleName)}
+                name={Muscle_getMuscleGroupName(muscleName, props.settings)}
                 value={<Text className={color}>{(value || 0).toFixed(0)}%</Text>}
               />
             );
@@ -130,12 +135,12 @@ export function MusclesTypeView(props: IMusclesTypeViewProps): JSX.Element {
                     )
                   );
                   const targetScreenMusclesWithPercentage: [string, number][] = targetScreenMuscles.map((m) => [
-                    StringUtils_capitalize(m),
+                    Muscle_getMuscleGroupName(m, props.settings),
                     (props.points.exercisePoints[type][Exercise_toKey(e)]?.[m] || 0) * 100,
                   ]);
                   targetScreenMusclesWithPercentage.sort((a, b) => b[1] - a[1]);
                   const synergistScreenMusclesWithPercentage: [string, number][] = synergistScreenMuscles.map((m) => [
-                    StringUtils_capitalize(m),
+                    Muscle_getMuscleGroupName(m, props.settings),
                     (props.points.exercisePoints[type][Exercise_toKey(e)]?.[m] || 0) * 100,
                   ]);
                   synergistScreenMusclesWithPercentage.sort((a, b) => b[1] - a[1]);

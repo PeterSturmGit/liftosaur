@@ -5,10 +5,22 @@ import { lb } from "lens-shmens";
 import { ISubscription } from "../types";
 import { UidFactory_generateUid } from "./generator";
 import { CollectionUtils_removeBy } from "./collection";
+import { SubscriptionReceipts_cleanupApple } from "./subscriptionReceipts";
 import { Thunk_postevent } from "../ducks/thunks";
+import { Platform } from "react-native";
+import { ThanksgivingPromo_isEligible } from "../models/thanksgivingPromo";
 
 export function Subscriptions_hasSubscription(subscription: ISubscription): boolean {
   return true;
+}
+
+export function Subscriptions_isEligibleForThanksgivingPromo(state: IState): boolean {
+  return ThanksgivingPromo_isEligible({
+    now: Date.now(),
+    platform: Platform.OS,
+    hasWorkouts: state.storage.history.length > 0,
+    hasSubscription: Subscriptions_hasSubscription(state.storage.subscription),
+  });
 }
 
 export function Subscriptions_listOfSubscriptions(subscription: ISubscription): string[] {
@@ -92,41 +104,18 @@ export function Subscriptions_cleanupOutdatedAppleReceipts(
       return [value.value, await Subscriptions_verifyAppleReceipt(userId, service, value.value)];
     })
   ).then((results) => {
-    const validReceipts = results.filter(([, result]) => result).map(([key]) => key);
-    const validReceipt = validReceipts[validReceipts.length - 1];
-    if (validReceipt) {
-      updateState(
-        dispatch,
-        [
-          lb<IState>()
-            .p("storage")
-            .p("subscription")
-            .p("apple")
-            .recordModify((apple) => {
-              const existing = apple.find((r) => r.value === validReceipt);
-              if (existing) {
-                return [existing];
-              } else {
-                return [
-                  {
-                    vtype: "subscription_receipt",
-                    value: validReceipt,
-                    id: UidFactory_generateUid(6),
-                    createdAt: Date.now(),
-                  },
-                ];
-              }
-            }),
-        ],
-        "Clean up outdated Apple receipts - leave only the valid one"
-      );
-    } else {
-      updateState(
-        dispatch,
-        [lb<IState>().p("storage").p("subscription").p("apple").record([])],
-        "Clean up outdated Apple receipts - remove all"
-      );
-    }
+    const verdicts = new Map(results);
+    updateState(
+      dispatch,
+      [
+        lb<IState>()
+          .p("storage")
+          .p("subscription")
+          .p("apple")
+          .recordModify((apple) => SubscriptionReceipts_cleanupApple(apple, verdicts)),
+      ],
+      "Clean up outdated Apple receipts"
+    );
   });
 }
 

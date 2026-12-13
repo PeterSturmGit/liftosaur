@@ -1,13 +1,11 @@
 import { JSX, useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
-import MarkdownIt from "markdown-it";
 import { LinkButton } from "./linkButton";
 import { IEvaluatedProgram } from "../models/program";
 import { ISettings } from "../types";
 import { Exercise_findByNameAndEquipment } from "../models/exercise";
 import { ExerciseTooltip } from "./exerciseTooltip";
-
-const md = new MarkdownIt({ html: true, linkify: true });
+import { MarkdownHtml_render } from "../utils/markdownHtml";
 
 function preprocessDirectives(text: string, directivesData?: IMarkdownDirectivesData): string {
   let result = text;
@@ -38,6 +36,8 @@ interface IProps {
   className?: string;
   truncate?: number;
   directivesData?: IMarkdownDirectivesData;
+  isHtmlDisabled?: boolean;
+  withAnchors?: boolean;
 }
 
 export function Markdown(props: IProps): JSX.Element {
@@ -46,7 +46,7 @@ export function Markdown(props: IProps): JSX.Element {
   const stringValue = typeof props.value === "string" ? props.value : String(props.value ?? "");
   const preprocessed = preprocessDirectives(stringValue, props.directivesData);
   const value = typeof preprocessed === "string" ? preprocessed : String(preprocessed ?? "");
-  const result = md.render(value);
+  const result = MarkdownHtml_render(value, !!props.isHtmlDisabled, !!props.withAnchors);
   let className = props.className || "markdown";
   if (isTruncated && props.className?.indexOf("line-clamp") === -1) {
     className += ` line-clamp-${props.truncate}`;
@@ -60,9 +60,13 @@ export function Markdown(props: IProps): JSX.Element {
     }
     if (container) {
       for (const element of Array.from(container.querySelectorAll("a"))) {
-        element.setAttribute("target", "_blank");
+        const href = element.getAttribute("href") || "";
+        if (!href.startsWith("/") && !href.startsWith("#")) {
+          element.setAttribute("target", "_blank");
+        }
       }
       hydrateLiftoscriptCodeBlocks(container);
+      hydrateLiftographCodeBlocks(container);
       setTimeout(() => {
         if (props.directivesData?.exercise) {
           hydrateExerciseDirectives(container, props.directivesData.exercise.settings);
@@ -114,6 +118,29 @@ function hydrateLiftoscriptCodeBlocks(container: HTMLElement): void {
         wrapper.className = "md-liftoscript-block";
         pre.parentNode!.replaceChild(wrapper, pre);
         createRoot(wrapper).render(<mod.PlannerCodeBlock script={script} />);
+      }
+    }
+  });
+}
+
+function hydrateLiftographCodeBlocks(container: HTMLElement): void {
+  const codeEls = Array.from(container.querySelectorAll("code.language-liftograph"));
+  if (codeEls.length === 0) {
+    return;
+  }
+  import("./liftographCodeBlock").then((mod) => {
+    for (const codeEl of codeEls) {
+      if (codeEl.getAttribute("data-hydrated")) {
+        continue;
+      }
+      codeEl.setAttribute("data-hydrated", "true");
+      const text = (codeEl.textContent || "").replace(/\n+$/, "");
+      const pre = codeEl.parentElement;
+      if (pre && pre.tagName === "PRE") {
+        const wrapper = document.createElement("div");
+        wrapper.className = "md-liftoscript-block";
+        pre.parentNode!.replaceChild(wrapper, pre);
+        createRoot(wrapper).render(<mod.LiftographCodeBlock text={text} />);
       }
     }
   });

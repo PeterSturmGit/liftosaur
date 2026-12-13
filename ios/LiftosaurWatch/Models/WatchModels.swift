@@ -10,6 +10,7 @@ struct WatchWorkout: Codable, Equatable {
     let dayName: String
     let programName: String
     let exercises: [WatchExercise]
+    let currentEntryIndex: Int
 }
 
 struct WatchExercise: Codable, Identifiable, Equatable {
@@ -29,12 +30,15 @@ struct WatchSet: Codable, SetInfoProvider, Equatable {
     let askWeight: Bool?
     let rpe: Double?
     let timer: Int?
+    let setTimer: Int?
     let label: String?
     let isCompleted: Bool?
     let completedReps: Int?
     let completedRepsLeft: Int?
     let completedWeight: WatchWeight?
     let completedRpe: Double?
+    let completedSetTimer: Int?
+    var completedSetTimerLeft: Int?
     let status: String
     let plates: String?
     let isWarmup: Bool
@@ -116,6 +120,24 @@ struct WatchValidWeights: Codable {
     let currentIndex: Int
 }
 
+// Values the user dialed in on a set whose debounced write hasn't reached storage yet. They travel with
+// the completion so it doesn't race that write. Only edited fields are set — nil means "leave whatever
+// storage already has", which is what keeps an untouched AMRAP set opening its modal instead of logging 0.
+struct WatchSetLogValues: Codable {
+    var reps: Int?
+    var repsLeft: Int?
+    var weight: Double?
+
+    var isEmpty: Bool {
+        reps == nil && repsLeft == nil && weight == nil
+    }
+
+    func toJson() -> String? {
+        guard !isEmpty, let data = try? JSONEncoder().encode(self) else { return nil }
+        return String(data: data, encoding: .utf8)
+    }
+}
+
 struct WatchUserPromptedStateVar: Codable {
     let name: String
     let value: Double
@@ -144,6 +166,36 @@ struct WatchAmrapModal: Codable, Identifiable {
 struct WatchRestTimer: Codable, Equatable {
     let timerSince: Double  // timestamp in milliseconds
     let timer: Int  // total timer duration in seconds
+}
+
+struct WatchSetTimerModal: Codable, Identifiable, Equatable {
+    var id: String { "\(entryIndex)-\(setIndex)" }
+    let entryIndex: Int
+    let setIndex: Int  // work-set index (excludes warmups)
+    let startedAt: Double  // timestamp in milliseconds
+    let setTimer: Int  // target duration in seconds
+    let isOverflow: Bool
+    let isCompleted: Bool
+    let restTimer: Int
+    let exerciseName: String
+    let imageUrl: String?
+    let currentSet: Int  // 1-based, across warmups+work
+    let totalSets: Int
+    // Optional so a Debug build still decodes an older locally-embedded bundle; absent reads as work.
+    let phase: String?
+    let getReady: Int?
+    let phaseId: String?
+    let side: String?
+    let recordedThisSide: Bool?
+
+    var isGetReady: Bool { phase == "getReady" }
+    var isLeftSide: Bool { side == "left" }
+    var isRightSide: Bool { side == "right" }
+    var isUnilateral: Bool { isLeftSide || isRightSide }
+}
+
+struct WatchSetTimerCheckDue: Codable {
+    let due: Bool
 }
 
 struct WatchWorkoutStatus: Codable, Equatable {
@@ -210,4 +262,20 @@ struct WatchVolume: Codable {
 struct WatchHealthSettings: Codable {
     let appleHealthSyncWorkout: Bool
     let healthConfirmation: Bool
+}
+
+struct WatchHealthBinding: Codable, Equatable {
+    var id: Double?
+    var missingSince: Double?
+}
+
+struct WatchHealthDecision: Codable {
+    enum Kind: String, Codable {
+        case none, start, keep, end
+    }
+    let type: Kind
+    let binding: WatchHealthBinding?
+    let save: Bool?
+    let endTime: Double?
+    let reason: String?
 }

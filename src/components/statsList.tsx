@@ -1,5 +1,6 @@
 import { JSX, memo as reactMemo, useCallback, useContext, useEffect, useMemo, useState } from "react";
-import { View, Pressable, TextInput, Image, Platform } from "react-native";
+import { View, Pressable, Image, Platform } from "react-native";
+import { TextInput } from "./primitives/textInput";
 import { NavScreenScrollContext } from "../navigation/NavScreenContent";
 import { useScrollProgressiveList } from "../utils/useScrollProgressiveList";
 import { Text } from "./primitives/text";
@@ -23,7 +24,9 @@ import { ObjectUtils_keys } from "../utils/object";
 import { MenuItemWrapper } from "./menuItem";
 import { GroupHeader } from "./groupHeader";
 import { MenuItemEditable } from "./menuItemEditable";
-import { GraphStats, getWeightDataForGraph, getLengthDataForGraph, getPercentageDataForGraph } from "./graphStats";
+import { LiftographGraphs_statsDocument } from "../liftograph/liftographGraphs";
+import { DashboardTextGraph } from "./dashboard/dashboardTextGraph";
+import { useDashboardEvaluation } from "./dashboard/dashboardEvaluation";
 import { IconTrash } from "./icons/iconTrash";
 import { Locker } from "./locker";
 import { Button } from "./button";
@@ -83,6 +86,11 @@ export function StatsList(props: IProps): JSX.Element {
   const [selectedKey, setSelectedKey] = useState<IStatsKey>(props.initialKey || statsKeys[0] || "weight");
   const movingAverageWindowSize = props.settings.graphOptions[selectedKey]?.movingAverageWindowSize;
   const values = useMemo(() => getValues(props.stats, selectedKey), [props.stats, selectedKey]);
+  const evaluation = useDashboardEvaluation();
+  const graphText = useMemo(
+    () => LiftographGraphs_statsDocument(selectedKey, movingAverageWindowSize),
+    [selectedKey, movingAverageWindowSize]
+  );
   const { visibleItems: visibleValues, onScroll: onProgressiveScroll } = useScrollProgressiveList(values, {
     batchSize: 10,
   });
@@ -123,15 +131,6 @@ export function StatsList(props: IProps): JSX.Element {
     );
   }
   const units =
-    selectedKey === "weight" ? props.settings.units : selectedKey === "bodyfat" ? "%" : props.settings.lengthUnits;
-  const graphPoints =
-    selectedKey === "weight"
-      ? getWeightDataForGraph(props.stats.weight[selectedKey] || [], props.settings)
-      : selectedKey === "bodyfat"
-        ? getPercentageDataForGraph(props.stats.percentage[selectedKey] || [], props.settings)
-        : getLengthDataForGraph(props.stats.length[selectedKey] || [], props.settings);
-
-  const graphUnit =
     selectedKey === "weight" ? props.settings.units : selectedKey === "bodyfat" ? "%" : props.settings.lengthUnits;
 
   return (
@@ -185,19 +184,13 @@ export function StatsList(props: IProps): JSX.Element {
         />
       )}
       <View className="relative">
-        {graphPoints.length > 2 && (
+        {values.length > 2 && (
           <>
-            <GraphStats
-              title={null}
-              isSameXAxis={false}
-              minX={graphPoints[0][0]}
-              maxX={graphPoints[graphPoints.length - 1][0]}
-              units={graphUnit}
-              key={`${selectedKey}_${movingAverageWindowSize}`}
-              settings={props.settings}
-              collection={graphPoints}
-              statsKey={selectedKey}
-              movingAverageWindowSize={movingAverageWindowSize}
+            <DashboardTextGraph
+              id={`measurements-graph-${selectedKey}`}
+              key={selectedKey}
+              text={graphText}
+              evaluation={evaluation}
               isInteractive={Subscriptions_hasSubscription(props.subscription)}
             />
             <Locker topic="Graphs" dispatch={props.dispatch} blur={8} subscription={props.subscription} />

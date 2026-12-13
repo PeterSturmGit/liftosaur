@@ -50,7 +50,7 @@ export const exceptionIgnores = [
   "chrome-extension://",
 ];
 
-export async function RollbarUtils_load(item: string | number, token: string): Promise<void> {
+export async function RollbarUtils_load(item: string | number, token: string, key: string): Promise<void> {
   const result = await fetch(`https://api.rollbar.com/api/1/instance/${item}`, {
     headers: {
       accept: "application/json",
@@ -61,7 +61,7 @@ export async function RollbarUtils_load(item: string | number, token: string): P
   if (json.err === 0) {
     const id = json.result.data.liftosaur_exception_id;
     const service = new Service(window.fetch.bind(window));
-    const data = await service.getExceptionData(id);
+    const data = await service.getExceptionData(id, key);
     if (data == null) {
       console.error("No exception info");
       return;
@@ -112,11 +112,6 @@ export function RollbarUtils_config(payload?: object): RB.Configuration {
       }
       const id = UidFactory_generateUid(12);
       pld.liftosaur_exception_id = id;
-      pld.lftAndroidVersion = window.lftAndroidVersion;
-      pld.lftAndroidAppVersion = window.lftAndroidAppVersion;
-      pld.lftIosVersion = window.lftIosVersion;
-      pld.lftIosAppVersion = window.lftIosAppVersion;
-      pld.lftSystemDarkMode = window.lftSystemDarkMode;
       const state = Diagnostics_getLastState() ?? window.state;
       const lastActions = Diagnostics_getLastActions();
       const validationErrors = Diagnostics_getLastValidationErrors();

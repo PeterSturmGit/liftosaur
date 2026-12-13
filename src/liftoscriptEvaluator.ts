@@ -1,6 +1,27 @@
 // import util from "util";
 import { SyntaxNode } from "@lezer/common";
-import { IScriptBindings, IScriptFnContext, IScriptFunctions } from "./models/progress";
+import { ILiftoscriptErrorDetails } from "./syntaxErrorTypes";
+import { IScriptBindings, IScriptFnContext } from "./models/progress";
+import { LiftoscriptSetWrites_canWrite } from "./models/liftoscriptSetWrites";
+import {
+  IScriptFunctionTable,
+  IScriptFnName,
+  IScriptStaticType,
+  LiftoscriptFns_isFnName,
+  LiftoscriptFns_arity,
+  LiftoscriptFns_argSignature,
+  LiftoscriptFns_isValidArg,
+  LiftoscriptFns_acceptsTypeAt,
+  LiftoscriptFns_bindingStaticType,
+  LiftoscriptFns_writableWarmupBindings,
+  liftoscriptGapAwareFnNames,
+} from "./liftoscriptFns";
+import {
+  ILiftoscriptDashboardBindings,
+  ILiftoscriptEnvironment,
+  ILiftoscriptExecution,
+  LiftoscriptEnvironment_of,
+} from "./liftoscriptEnvironment";
 import {
   Weight_gt,
   Weight_lt,
@@ -17,12 +38,14 @@ import {
   Weight_convertToWeight,
   Weight_buildPct,
   Weight_op,
+  Weight_convertTo,
 } from "./models/weight";
 import { IProgramState, IWeight, IUnit, IPercentage } from "./types";
 import { CollectionUtils_compact } from "./utils/collection";
 import { MathUtils_applyOp, MathUtils_round, MathUtils_clamp, MathUtils_roundFloat } from "./utils/math";
 import { IProgramMode } from "./models/program";
 import { parser as LiftoscriptParser } from "./liftoscript";
+import { LiftoscriptPrint_formatValue } from "./liftoscriptPrint";
 
 export enum NodeName {
   LineComment = "LineComment",
@@ -35,6 +58,8 @@ export enum NodeName {
   NumberExpression = "NumberExpression",
   Number = "Number",
   Percentage = "Percentage",
+  String = "String",
+  UnclosedString = "UnclosedString",
   WeightExpression = "WeightExpression",
   ParenthesisExpression = "ParenthesisExpression",
   BlockExpression = "BlockExpression",
@@ -46,6 +71,7 @@ export enum NodeName {
   Else = "Else",
   AssignmentExpression = "AssignmentExpression",
   IncAssignmentExpression = "IncAssignmentExpression",
+  IncAssignment = "IncAssignment",
   StateVariable = "StateVariable",
   StateVariableIndex = "StateVariableIndex",
   Variable = "Variable",
@@ -62,20 +88,36 @@ export enum NodeName {
 
 export type IAssignmentOp = "+=" | "-=" | "*=" | "/=" | "=";
 
+export type ILiftoscriptScalar = number | boolean | string | IWeight | IPercentage;
+export type ILiftoscriptValue = ILiftoscriptScalar | (IWeight | IPercentage | number | undefined)[];
+type ILiftoscriptVarValue = number | string | IWeight | IPercentage;
+type ILiftoscriptGap = undefined;
+
 export class LiftoscriptSyntaxError extends SyntaxError {
   public readonly line: number;
   public readonly offset: number;
   public readonly from: number;
   public readonly to: number;
+  public readonly details: ILiftoscriptErrorDetails;
 
-  constructor(message: string, line: number, offset: number, from: number, to: number) {
+  constructor(
+    message: string,
+    line: number,
+    offset: number,
+    from: number,
+    to: number,
+    details: ILiftoscriptErrorDetails
+  ) {
     super(message);
     this.line = line;
     this.offset = offset;
     this.from = from;
     this.to = to;
+    this.details = details;
   }
 }
+
+const DEFAULT_WARMUP_REPS = 5;
 
 function getChildren(node: SyntaxNode): SyntaxNode[] {
   const cur = node.cursor();
@@ -92,9 +134,18 @@ function getChildren(node: SyntaxNode): SyntaxNode[] {
 function comparing(
   left: number | IWeight | IPercentage | (number | IWeight | IPercentage | undefined)[],
   right: number | IWeight | IPercentage | (number | IWeight | IPercentage | undefined)[],
-  operator: ">" | "<" | ">=" | "<=" | "==" | "!="
+  operator: ">" | "<" | ">=" | "<=" | "==" | "!=",
+  isGapFalse: boolean
 ): boolean {
-  function comparator(l: number | IWeight | IPercentage, r: number | IWeight | IPercentage): boolean {
+  function comparator(
+    one: number | IWeight | IPercentage | undefined,
+    two: number | IWeight | IPercentage | undefined
+  ): boolean {
+    if (isGapFalse && (one == null || two == null)) {
+      return false;
+    }
+    const l = one ?? 0;
+    const r = two ?? 0;
     switch (operator) {
       case ">":
         return Weight_gt(l, r);
@@ -112,20 +163,23 @@ function comparing(
   }
 
   if (Array.isArray(left) && Array.isArray(right)) {
-    return left.every((l, i) => comparator(l ?? 0, right[i] ?? 0));
+    return left.every((l, i) => comparator(l, right[i]));
   } else if (Array.isArray(left) && !Array.isArray(right)) {
-    return left.every((l, i) => comparator(l ?? 0, right ?? 0));
+    return left.every((l) => comparator(l, right));
   } else if (!Array.isArray(left) && Array.isArray(right)) {
-    return right.every((r, i) => comparator(left ?? 0, r ?? 0));
+    return right.every((r) => comparator(left, r));
   } else if (!Array.isArray(left) && !Array.isArray(right)) {
-    return comparator(left ?? 0, right ?? 0);
+    return comparator(left, right);
   } else {
     throw new Error("Impossible case");
   }
 }
 
 function assert(name: string): never {
-  throw new SyntaxError(`Missing required nodes for ${name}, this should never happen`);
+  throw new LiftoscriptSyntaxError(`Missing required nodes for ${name}, this should never happen`, 0, 0, 0, 1, {
+    type: "internal",
+    data: { node: name },
+  });
 }
 
 export interface ILiftoscriptVariableValue<T> {
@@ -136,11 +190,13 @@ export interface ILiftoscriptVariableValue<T> {
 
 export type ILiftoscriptEvaluatorUpdate =
   | { type: "setVariationIndex"; value: ILiftoscriptVariableValue<number> }
+  | { type: "exerciseVariationIndex"; value: ILiftoscriptVariableValue<number> }
   | { type: "descriptionIndex"; value: ILiftoscriptVariableValue<number> }
   | { type: "reps"; value: ILiftoscriptVariableValue<number> }
   | { type: "minReps"; value: ILiftoscriptVariableValue<number> }
   | { type: "weights"; value: ILiftoscriptVariableValue<number | IPercentage | IWeight> }
   | { type: "timers"; value: ILiftoscriptVariableValue<number> }
+  | { type: "setTime"; value: ILiftoscriptVariableValue<number> }
   | { type: "RPE"; value: ILiftoscriptVariableValue<number> }
   | { type: "logrpes"; value: ILiftoscriptVariableValue<number> }
   | { type: "amraps"; value: ILiftoscriptVariableValue<number> }
@@ -151,32 +207,55 @@ export class LiftoscriptEvaluator {
   private readonly script: string;
   private readonly state: IProgramState;
   private readonly otherStates: Record<number, IProgramState>;
-  private readonly bindings: IScriptBindings;
-  private readonly fns: IScriptFunctions;
+  private readonly execution: ILiftoscriptExecution;
+  private readonly allBindings: IScriptBindings | ILiftoscriptDashboardBindings;
+  private readonly fns: IScriptFunctionTable;
   private readonly fnContext: IScriptFnContext;
   private readonly unit: IUnit;
   private readonly mode: IProgramMode;
-  private readonly vars: IProgramState = {};
+  private readonly environment: ILiftoscriptEnvironment;
+  private readonly vars: Record<string, ILiftoscriptVarValue | ILiftoscriptGap> = {};
+  private loopSteps = 0;
   public readonly updates: ILiftoscriptEvaluatorUpdate[] = [];
+  private wroteWarmups = false;
+
+  public get didWriteWarmups(): boolean {
+    return this.wroteWarmups;
+  }
 
   constructor(
     script: string,
     state: IProgramState,
     otherStates: Record<number, IProgramState>,
-    bindings: IScriptBindings,
-    fns: IScriptFunctions,
+    execution: ILiftoscriptExecution,
     fnContext: IScriptFnContext,
-    unit: IUnit,
-    mode: IProgramMode
+    unit: IUnit
   ) {
     this.script = script;
     this.state = state;
     this.otherStates = otherStates;
-    this.bindings = bindings;
-    this.fns = fns;
+    this.execution = execution;
+    this.allBindings = execution.bindings;
+    this.fns = execution.fns;
     this.fnContext = fnContext;
     this.unit = unit;
-    this.mode = mode;
+    this.mode = execution.kind === "progress" ? execution.mode : "planner";
+    this.environment = LiftoscriptEnvironment_of(execution);
+  }
+
+  private get bindings(): IScriptBindings {
+    if (this.execution.kind !== "progress") {
+      assert("progress bindings");
+    }
+    return this.execution.bindings;
+  }
+
+  private get isDashboard(): boolean {
+    return this.execution.kind === "dashboard";
+  }
+
+  private get rm1(): IWeight | undefined {
+    return this.execution.kind === "progress" ? this.execution.bindings.rm1 : undefined;
   }
 
   public static getValueRaw(script: string, node: SyntaxNode): string {
@@ -191,9 +270,90 @@ export class LiftoscriptEvaluator {
     return LiftoscriptEvaluator.getValue(this.script, node);
   }
 
-  private error(message: string, node: SyntaxNode): never {
+  private error(message: string, node: SyntaxNode, details: ILiftoscriptErrorDetails): never {
     const [line, offset] = this.getLineAndOffset(node);
-    throw new LiftoscriptSyntaxError(`${message} (${line}:${offset})`, line, offset, node.from, node.to);
+    throw new LiftoscriptSyntaxError(`${message} (${line}:${offset})`, line, offset, node.from, node.to, details);
+  }
+
+  private staticTypeOfNode(node: SyntaxNode): IScriptStaticType | undefined {
+    if (node.type.name === NodeName.NumberExpression) {
+      return "number";
+    } else if (node.type.name === NodeName.WeightExpression) {
+      return "weight";
+    } else if (node.type.name === NodeName.Percentage) {
+      return "percentage";
+    } else if (node.type.name === NodeName.String) {
+      return "string";
+    } else if (node.type.name === NodeName.ParenthesisExpression) {
+      const [inner] = getChildren(node);
+      return inner != null ? this.staticTypeOfNode(inner) : undefined;
+    } else if (node.type.name === NodeName.Ternary) {
+      const [, then, or] = getChildren(node);
+      const thenType = then != null ? this.staticTypeOfNode(then) : undefined;
+      return thenType != null && or != null && this.staticTypeOfNode(or) === thenType ? thenType : undefined;
+    } else if (node.type.name === NodeName.BinaryExpression) {
+      const [left, operator, right] = getChildren(node);
+      if (operator != null && this.getValue(operator) === "+") {
+        const isString = [left, right].some((side) => side != null && this.staticTypeOfNode(side) === "string");
+        return isString ? "string" : undefined;
+      }
+    } else if (node.type.name === NodeName.VariableExpression) {
+      if (node.getChildren(NodeName.VariableIndex).length > 0) {
+        return undefined;
+      }
+      const nameNode = node.getChild(NodeName.Keyword);
+      const name = nameNode != null ? this.getValue(nameNode) : undefined;
+      return name != null ? LiftoscriptFns_bindingStaticType(name, this.environment) : undefined;
+    }
+    return undefined;
+  }
+
+  private isStaticString(node: SyntaxNode | null | undefined): boolean {
+    return node != null && this.staticTypeOfNode(node) === "string";
+  }
+
+  private stringNotAllowed(node: SyntaxNode, target: string): never {
+    this.error(`Text can't be used as ${target}`, node, { type: "stringNotAllowed", data: { target } });
+  }
+
+  private rejectString<T extends ILiftoscriptValue | ILiftoscriptGap>(
+    value: T,
+    node: SyntaxNode,
+    target: string
+  ): Exclude<T, string> {
+    if (typeof value === "string") {
+      this.stringNotAllowed(node, target);
+    }
+    return value as Exclude<T, string>;
+  }
+
+  private validateFnArg(name: IScriptFnName, index: number, node: SyntaxNode, value: unknown): void {
+    if (LiftoscriptFns_isValidArg(name, index, value)) {
+      return;
+    }
+    if (Array.isArray(value) && !LiftoscriptFns_acceptsTypeAt(name, index, "array")) {
+      const argText = this.getValue(node);
+      this.error(
+        `Function '${name}' doesn't accept arrays. Use an index to pick one value, like '${argText}[1]'`,
+        node,
+        { type: "fnArrayArgument", data: { fn: name, argText } }
+      );
+    }
+    const argSignature = LiftoscriptFns_argSignature(name, index);
+    const printedValue =
+      Weight_is(value) || Weight_isPct(value)
+        ? `${Weight_print(value)}`
+        : Array.isArray(value)
+          ? "an array"
+          : String(value);
+    this.error(
+      `Argument ${index + 1} (${argSignature?.name}) of '${name}' should be ${argSignature?.hint}, but got ${printedValue}`,
+      node,
+      {
+        type: "fnArgumentType",
+        data: { fn: name, index, argName: argSignature?.name, hint: argSignature?.hint, got: printedValue },
+      }
+    );
   }
 
   private getLineAndOffset(node: SyntaxNode): [number, number] {
@@ -230,7 +390,7 @@ export class LiftoscriptEvaluator {
       }
       const num = this.evaluate(numberNode);
       if (typeof num !== "number") {
-        this.error("WeightExpression must contain a number", numberNode);
+        this.error("WeightExpression must contain a number", numberNode, { type: "malformedWeight" });
       }
       return Weight_build(num, this.getValue(unitNode) as IUnit);
     } else {
@@ -286,24 +446,134 @@ export class LiftoscriptEvaluator {
     return undefined;
   }
 
+  private checkStaticStrings(node: SyntaxNode): void {
+    if (node.type.name === NodeName.BinaryExpression) {
+      const [left, operator, right] = getChildren(node);
+      if (operator == null || operator.type.name === NodeName.AndOr) {
+        return;
+      }
+      const isLeftString = this.isStaticString(left);
+      if (!isLeftString && !this.isStaticString(right)) {
+        return;
+      }
+      const op = this.getValue(operator);
+      if (operator.type.name === NodeName.Cmp) {
+        const other = isLeftString ? right : left;
+        const otherType = other != null ? this.staticTypeOfNode(other) : undefined;
+        if (op !== "==" && op !== "!=" && otherType != null && otherType !== "string") {
+          this.error(`Can't compare text with '${op}' to a ${otherType}`, operator, {
+            type: "stringComparedToNonString",
+            data: { op },
+          });
+        }
+      } else if (op !== "+") {
+        this.error(`Can't apply '${op}' to text`, operator, { type: "stringOperator", data: { op } });
+      }
+    } else if (
+      node.type.name === NodeName.AssignmentExpression ||
+      node.type.name === NodeName.IncAssignmentExpression
+    ) {
+      const children = getChildren(node);
+      const target = children[0];
+      const value = children[children.length - 1];
+      if (target == null || !this.isStaticString(value)) {
+        return;
+      }
+      if (target.type.name !== NodeName.Variable) {
+        this.stringNotAllowed(value, `'${this.getValue(target)}'`);
+      }
+      const opNode = node.getChild(NodeName.IncAssignment);
+      const op = opNode != null ? this.getValue(opNode) : "=";
+      if (op !== "=" && op !== "+=") {
+        this.error(`Can't apply '${op}' to text`, opNode ?? node, { type: "stringOperator", data: { op } });
+      }
+    } else if (node.type.name === NodeName.VariableIndex || node.type.name === NodeName.StateVariableIndex) {
+      const [inner] = getChildren(node);
+      if (this.isStaticString(inner)) {
+        this.stringNotAllowed(inner, "an index");
+      }
+    }
+  }
+
   public parse(expr: SyntaxNode): void {
     const cursor = expr.cursor();
     const vars: IProgramState = {};
     do {
+      this.checkStaticStrings(cursor.node);
       if (cursor.node.type.isError) {
-        this.error("Syntax error", cursor.node);
+        this.error("Syntax error", cursor.node, { type: "parse" });
+      } else if (cursor.node.type.name === NodeName.UnclosedString) {
+        this.error("This text has no closing quote", cursor.node, { type: "parse" });
       } else if (cursor.node.type.name === NodeName.BuiltinFunctionExpression) {
         const [keyword, ...fnArgs] = getChildren(cursor.node);
         if (keyword == null || keyword.type.name !== NodeName.Keyword) {
           assert(NodeName.BuiltinFunctionExpression);
         }
         const name = this.getValue(keyword);
-        if (!(name in this.fns)) {
-          this.error(`Unknown function '${name}'`, keyword);
+        if (!LiftoscriptFns_isFnName(name) || !this.environment.fnNames.has(name)) {
+          this.error(`Unknown function '${name}'`, keyword, { type: "unknownFunction", data: { name } });
         }
-        if (name === "sets" && fnArgs.length !== 9) {
-          this.error(`'sets' function should have 9 arguments`, keyword);
+        const arity = LiftoscriptFns_arity(name);
+        if (fnArgs.length < arity.min || (arity.max != null && fnArgs.length > arity.max)) {
+          const expected = arity.max == null || arity.max === arity.min ? `${arity.min}` : `${arity.min}-${arity.max}`;
+          this.error(
+            `Function '${name}' expects ${expected} argument${arity.max === 1 ? "" : "s"}, but got ${fnArgs.length}`,
+            keyword,
+            { type: "fnArity", data: { fn: name, expected, got: fnArgs.length } }
+          );
         }
+        fnArgs.forEach((fnArg, index) => {
+          const staticType = this.staticTypeOfNode(fnArg);
+          if (staticType != null && !LiftoscriptFns_acceptsTypeAt(name, index, staticType)) {
+            if (staticType === "array") {
+              const argText = this.getValue(fnArg);
+              this.error(
+                `Function '${name}' doesn't accept arrays, and '${argText}' is an array. Use an index to pick one value, like '${argText}[1]'`,
+                fnArg,
+                { type: "fnArrayArgument", data: { fn: name, argText } }
+              );
+            } else {
+              const argSignature = LiftoscriptFns_argSignature(name, index);
+              this.error(
+                `Argument ${index + 1} (${argSignature?.name}) of '${name}' should be ${argSignature?.hint}, but '${this.getValue(fnArg)}' is a ${staticType}`,
+                fnArg,
+                {
+                  type: "fnArgumentType",
+                  data: {
+                    fn: name,
+                    index,
+                    argName: argSignature?.name,
+                    hint: argSignature?.hint,
+                    got: staticType,
+                  },
+                }
+              );
+            }
+          }
+        });
+      } else if (cursor.node.type.name === NodeName.Percentage && this.isDashboard) {
+        this.error(`Percentages can't be used in graph scripts`, cursor.node, { type: "percentageNotAllowed" });
+      } else if (
+        this.isDashboard &&
+        (cursor.node.type.name === NodeName.AssignmentExpression ||
+          cursor.node.type.name === NodeName.IncAssignmentExpression) &&
+        !this.isDashboardWritable(getChildren(cursor.node)[0])
+      ) {
+        const target = getChildren(cursor.node)[0];
+        const name = target != null ? this.getValue(target) : "";
+        this.error(`Cannot assign to '${name}'`, target ?? cursor.node, { type: "readonlyVariable", data: { name } });
+      } else if (
+        this.mode === "planner" &&
+        (cursor.node.type.name === NodeName.AssignmentExpression ||
+          cursor.node.type.name === NodeName.IncAssignmentExpression) &&
+        this.warmupWriteName(getChildren(cursor.node)[0]) != null
+      ) {
+        const target = getChildren(cursor.node)[0];
+        const name = this.warmupWriteName(target) ?? "";
+        this.error(`'${name}' can only be changed in update scripts`, target, {
+          type: "readonlyVariable",
+          data: { name },
+        });
       } else if (cursor.node.type.name === NodeName.ForExpression) {
         const variableNode = cursor.node.getChild(NodeName.Variable);
         if (variableNode != null) {
@@ -326,18 +596,23 @@ export class LiftoscriptEvaluator {
                   "minReps",
                   "numberOfSets",
                   "timers",
+                  "setTime",
                   "askweights",
                   "amraps",
                   "logrpes",
+                  ...LiftoscriptFns_writableWarmupBindings,
                 ].indexOf(name) === -1
               ) {
-                this.error(`Cannot assign to '${name}'`, variableNode);
+                this.error(`Cannot assign to '${name}'`, variableNode, { type: "readonlyVariable", data: { name } });
               }
               const indexExprs = variableNode.getChildren(NodeName.VariableIndex);
-              if (name === "numberOfSets" && indexExprs.length > 0) {
-                this.error(`${name} is not an array`, variableNode);
+              if ((name === "numberOfSets" || name === "numberOfWarmupSets") && indexExprs.length > 0) {
+                this.error(`${name} is not an array`, variableNode, { type: "notAnArray", data: { name } });
               } else if (indexExprs.length > 1) {
-                this.error(`Can't assign to set variations, weeks or days here`, variableNode);
+                this.error(`Can't assign to set variations, weeks or days here`, variableNode, {
+                  type: "indexNotAssignableHere",
+                  data: { name },
+                });
               }
             }
           }
@@ -345,12 +620,18 @@ export class LiftoscriptEvaluator {
       } else if (cursor.node.type.name === NodeName.StateVariable) {
         const stateKey = this.getStateKey(cursor.node);
         if (stateKey != null && !(stateKey in this.state)) {
-          this.error(`There's no state variable '${stateKey}'`, cursor.node);
+          this.error(`There's no state variable '${stateKey}'`, cursor.node, {
+            type: "unknownStateVariable",
+            data: { stateKey },
+          });
         }
       } else if (cursor.node.type.name === NodeName.Variable) {
         const variableKey = this.getValue(cursor.node);
         if (!(variableKey in vars)) {
-          this.error(`There's no variable '${variableKey}'`, cursor.node);
+          this.error(`There's no variable '${variableKey}'`, cursor.node, {
+            type: "unknownVariable",
+            data: { name: variableKey },
+          });
         }
       } else if (cursor.node.type.name === NodeName.VariableExpression) {
         const [nameNode, indexExpr] = getChildren(cursor.node);
@@ -359,40 +640,33 @@ export class LiftoscriptEvaluator {
         }
         const name = this.getValue(nameNode);
         if (indexExpr != null) {
-          const validNames: (keyof IScriptBindings)[] = [
-            "originalWeights",
-            "weights",
-            "reps",
-            "minReps",
-            "completedReps",
-            "completedRepsLeft",
-            "completedWeights",
-            "timers",
-            "w",
-            "r",
-            "cr",
-            "cw",
-            "mr",
-            "completedRPE",
-            "bodyweight",
-            "RPE",
-            "setVariationIndex",
-            "descriptionIndex",
-            "numberOfSets",
-            "programNumberOfSets",
-            "completedNumberOfSets",
-            "amraps",
-            "logrpes",
-            "askweights",
-          ];
-          if (validNames.indexOf(name as keyof IScriptBindings) === -1) {
-            this.error(`${name} is not an array variable`, nameNode);
+          if (!this.environment.indexableBindings.has(name)) {
+            this.error(`${name} is not an array variable`, nameNode, { type: "notAnArray", data: { name } });
           }
-        } else if (!(name in this.bindings)) {
-          this.error(`${name} is not a valid variable`, nameNode);
+        } else if (!Object.prototype.hasOwnProperty.call(this.allBindings, name)) {
+          this.error(`${name} is not a valid variable`, nameNode, { type: "unknownVariable", data: { name } });
         }
       }
     } while (cursor.next());
+  }
+
+  private warmupWriteName(target: SyntaxNode | undefined): string | undefined {
+    if (target?.type.name !== NodeName.VariableExpression) {
+      return undefined;
+    }
+    const nameNode = target.getChild(NodeName.Keyword);
+    const name = nameNode != null ? this.getValue(nameNode) : undefined;
+    return LiftoscriptFns_writableWarmupBindings.find((binding) => binding === name);
+  }
+
+  private isDashboardWritable(target: SyntaxNode | undefined): boolean {
+    if (target == null) {
+      return false;
+    }
+    if (target.type.name === NodeName.Variable) {
+      return true;
+    }
+    return target.type.name === NodeName.StateVariable && target.getChild(NodeName.StateVariableIndex) == null;
   }
 
   public static changeWeightsToCompleteWeights(oldScript: string): string {
@@ -431,15 +705,74 @@ export class LiftoscriptEvaluator {
   }
 
   private evaluateToNumber(expr: SyntaxNode): number {
-    const v = this.evaluate(expr);
+    const v = this.rejectString(this.evaluate(expr), expr, "a number");
     const v1 = Array.isArray(v) ? v[0] : v;
     return Weight_is(v1) ? v1.value : typeof v1 === "number" ? v1 : v1 ? 1 : 0;
   }
 
   private evaluateToNumberOrWeightOrPercentage(expr: SyntaxNode): number | IWeight | IPercentage {
-    const v = this.evaluate(expr);
+    const v = this.rejectString(this.evaluate(expr), expr, "a number or weight");
     const v1 = Array.isArray(v) ? v[0] : v;
     return Weight_is(v1) || Weight_isPct(v1) ? v1 : typeof v1 === "number" ? v1 : v1 ? 1 : 0;
+  }
+
+  private changeNumberOfWarmupSets(expression: SyntaxNode, op: IAssignmentOp): number {
+    this.wroteWarmups = true;
+    const b = this.bindings;
+    const lastCompleted = b.isWarmupCompleted.lastIndexOf(1);
+    const wanted = Math.round(MathUtils_applyOp(b.numberOfWarmupSets, this.evaluateToNumber(expression), op));
+    const count = Math.max(wanted, lastCompleted + 1, 0);
+    const old = b.warmupWeights.length;
+    b.warmupWeights = b.warmupWeights.slice(0, count);
+    b.warmupReps = b.warmupReps.slice(0, count);
+    b.warmupTimers = b.warmupTimers.slice(0, count);
+    b.completedWarmupWeights = b.completedWarmupWeights.slice(0, count);
+    b.completedWarmupReps = b.completedWarmupReps.slice(0, count);
+    b.isWarmupCompleted = b.isWarmupCompleted.slice(0, count);
+    for (let i = old; i < count; i += 1) {
+      b.warmupWeights[i] = b.warmupWeights[old - 1] ?? Weight_build(0, this.unit);
+      b.warmupReps[i] = b.warmupReps[old - 1] ?? DEFAULT_WARMUP_REPS;
+      b.warmupTimers[i] = b.warmupTimers[old - 1];
+      b.completedWarmupWeights[i] = undefined;
+      b.completedWarmupReps[i] = undefined;
+      b.isWarmupCompleted[i] = 0;
+    }
+    b.numberOfWarmupSets = count;
+    return count;
+  }
+
+  private changeWarmupBinding(
+    key: "warmupWeights" | "warmupReps" | "warmupTimers",
+    expression: SyntaxNode,
+    indexExprs: SyntaxNode[],
+    op: IAssignmentOp
+  ): number | IWeight | IPercentage {
+    this.wroteWarmups = true;
+    const indexes = indexExprs.map((ie) => getChildren(ie)[0]);
+    if (indexes.length > 1) {
+      this.error(`${key} can only have 1 value inside []`, expression, {
+        type: "tooManyIndexes",
+        data: { key, max: 1 },
+      });
+    }
+    const [setIndex] = this.normalizeTarget(this.calculateIndexValues(indexes), 1);
+    const b = this.bindings;
+    let value: number | IWeight | IPercentage = 0;
+    for (let i = 0; i < b.numberOfWarmupSets; i += 1) {
+      if (b.isWarmupCompleted[i] || (setIndex !== "*" && setIndex !== i + 1)) {
+        continue;
+      }
+      if (key === "warmupWeights") {
+        const evaluated = this.evaluateToNumberOrWeightOrPercentage(expression);
+        const newValue = Weight_applyOp(b.rm1, b.warmupWeights[i] ?? Weight_build(0, this.unit), evaluated, op);
+        value = Weight_convertToWeight(b.rm1, newValue, this.unit);
+        b.warmupWeights[i] = value;
+      } else {
+        value = Math.max(0, MathUtils_applyOp(b[key][i] ?? 0, this.evaluateToNumber(expression), op));
+        b[key][i] = key === "warmupReps" ? Math.round(value) : value;
+      }
+    }
+    return value;
   }
 
   private changeNumberOfSets(expression: SyntaxNode, op: IAssignmentOp): number | IWeight | IPercentage {
@@ -455,6 +788,7 @@ export class LiftoscriptEvaluator {
     this.bindings.r = this.bindings.reps.slice(0, evaluatedValue);
     this.bindings.mr = this.bindings.minReps.slice(0, evaluatedValue);
     this.bindings.timers = this.bindings.timers.slice(0, evaluatedValue);
+    this.bindings.setTime = this.bindings.setTime.slice(0, evaluatedValue);
     this.bindings.amraps = this.bindings.amraps.slice(0, evaluatedValue);
     this.bindings.logrpes = this.bindings.logrpes.slice(0, evaluatedValue);
     this.bindings.askweights = this.bindings.askweights.slice(0, evaluatedValue);
@@ -479,6 +813,7 @@ export class LiftoscriptEvaluator {
         );
         this.bindings.reps[i] = this.bindings.reps[ns] ?? 0;
         this.bindings.timers[i] = this.bindings.timers[ns];
+        this.bindings.setTime[i] = this.bindings.setTime[ns];
         this.bindings.amraps[i] = this.bindings.amraps[ns];
         this.bindings.logrpes[i] = this.bindings.logrpes[ns];
         this.bindings.askweights[i] = this.bindings.askweights[ns];
@@ -504,7 +839,7 @@ export class LiftoscriptEvaluator {
   }
 
   private changeBinding(
-    key: "reps" | "weights" | "RPE" | "minReps" | "timers" | "logrpes" | "amraps" | "askweights",
+    key: "reps" | "weights" | "RPE" | "minReps" | "timers" | "setTime" | "logrpes" | "amraps" | "askweights",
     expression: SyntaxNode,
     indexExprs: SyntaxNode[],
     op: IAssignmentOp
@@ -512,7 +847,10 @@ export class LiftoscriptEvaluator {
     const indexes = indexExprs.map((ie) => getChildren(ie)[0]);
     const maxTargetLength = 1;
     if (indexes.length > maxTargetLength) {
-      this.error(`${key} can only have 1 value inside []`, expression);
+      this.error(`${key} can only have 1 value inside []`, expression, {
+        type: "tooManyIndexes",
+        data: { key, max: 1 },
+      });
     }
     const indexValues = this.calculateIndexValues(indexes);
     const normalizedIndexValues = this.normalizeTarget(indexValues, maxTargetLength);
@@ -530,12 +868,22 @@ export class LiftoscriptEvaluator {
           );
           value = Weight_convertToWeight(this.bindings.rm1, newValue, this.unit);
           this.bindings.originalWeights[i] = value;
-          this.bindings.weights[i] = this.fns.roundWeight(value, this.fnContext);
+          const roundWeight = this.fns.roundWeight;
+          if (roundWeight == null) {
+            assert("roundWeight");
+          }
+          this.bindings.weights[i] = roundWeight([value], this.fnContext, this.bindings);
         }
       }
     } else {
       for (let i = 0; i < this.bindings[key].length; i += 1) {
-        if (!this.bindings.isCompleted[i] && (setIndex === "*" || setIndex === i + 1)) {
+        const isWritable = LiftoscriptSetWrites_canWrite(
+          key,
+          !!this.bindings.isCompleted[i],
+          i + 1,
+          this.bindings.setIndex
+        );
+        if (isWritable && (setIndex === "*" || setIndex === i + 1)) {
           const evaluatedValue = this.evaluateToNumber(expression);
           value = MathUtils_applyOp(this.bindings[key][i] ?? 0, evaluatedValue, op);
           if (key === "RPE") {
@@ -556,9 +904,11 @@ export class LiftoscriptEvaluator {
       | "reps"
       | "weights"
       | "timers"
+      | "setTime"
       | "RPE"
       | "minReps"
       | "setVariationIndex"
+      | "exerciseVariationIndex"
       | "descriptionIndex"
       | "numberOfSets"
       | "logrpes"
@@ -570,21 +920,44 @@ export class LiftoscriptEvaluator {
   ): number | IWeight | IPercentage {
     const indexes = indexExprs.map((ie) => getChildren(ie)[0]);
     const maxTargetLength =
-      key === "setVariationIndex" || key === "descriptionIndex" ? 2 : key === "numberOfSets" ? 3 : 4;
+      key === "setVariationIndex" || key === "exerciseVariationIndex" || key === "descriptionIndex"
+        ? 2
+        : key === "numberOfSets"
+          ? 3
+          : 4;
     if (key === "setVariationIndex") {
       if (indexes.length > maxTargetLength) {
-        this.error(`setVariationIndex can only have 2 values inside [*:*]`, expression);
+        this.error(`setVariationIndex can only have 2 values inside [*:*]`, expression, {
+          type: "tooManyIndexes",
+          data: { key, max: 2 },
+        });
+      }
+    } else if (key === "exerciseVariationIndex") {
+      if (indexes.length > maxTargetLength) {
+        this.error(`exerciseVariationIndex can only have 2 values inside [*:*]`, expression, {
+          type: "tooManyIndexes",
+          data: { key, max: 2 },
+        });
       }
     } else if (key === "descriptionIndex") {
       if (indexes.length > maxTargetLength) {
-        this.error(`descriptionIndex can only have 2 values inside [*:*]`, expression);
+        this.error(`descriptionIndex can only have 2 values inside [*:*]`, expression, {
+          type: "tooManyIndexes",
+          data: { key, max: 2 },
+        });
       }
     } else if (key === "numberOfSets") {
       if (indexes.length > maxTargetLength) {
-        this.error(`numberOfSets can only have 3 values inside [*:*:*]`, expression);
+        this.error(`numberOfSets can only have 3 values inside [*:*:*]`, expression, {
+          type: "tooManyIndexes",
+          data: { key, max: 3 },
+        });
       }
     } else if (indexes.length > maxTargetLength) {
-      this.error(`${key} can only have 4 values inside [*:*:*:*]`, expression);
+      this.error(`${key} can only have 4 values inside [*:*:*:*]`, expression, {
+        type: "tooManyIndexes",
+        data: { key, max: 4 },
+      });
     }
     const indexValues = this.calculateIndexValues(indexes);
     const normalizedIndexValues = this.normalizeTarget(indexValues, maxTargetLength);
@@ -599,6 +972,11 @@ export class LiftoscriptEvaluator {
         const [week, day] = normalizedIndexValues;
         if ((week === "*" || week === this.bindings.week) && (day === "*" || day === this.bindings.day)) {
           this.bindings.setVariationIndex = result;
+        }
+      } else if (key === "exerciseVariationIndex") {
+        const [week, day] = normalizedIndexValues;
+        if ((week === "*" || week === this.bindings.week) && (day === "*" || day === this.bindings.day)) {
+          this.bindings.exerciseVariationIndex = result;
         }
       } else if (key === "descriptionIndex") {
         const [week, day] = normalizedIndexValues;
@@ -626,7 +1004,7 @@ export class LiftoscriptEvaluator {
       if (ie.type.name === NodeName.Wildcard) {
         return "*" as const;
       } else {
-        const v = this.evaluate(ie);
+        const v = this.rejectString(this.evaluate(ie), ie, "an index");
         const v1 = Array.isArray(v) ? v[0] : v;
         return Weight_is(v1) ? v1.value : typeof v1 === "number" ? v1 : v1 ? 1 : 0;
       }
@@ -659,11 +1037,103 @@ export class LiftoscriptEvaluator {
     }
   }
 
-  public evaluate(
-    expr: SyntaxNode
-  ): number | boolean | IWeight | IPercentage | (IWeight | IPercentage | number | undefined)[] {
+  private compareText(op: string, left: ILiftoscriptValue, right: ILiftoscriptValue, node: SyntaxNode): boolean {
+    if (op === "&&") {
+      return !!left && !!right;
+    } else if (op === "||") {
+      return !!left || !!right;
+    } else if (op === "==" || op === "!=") {
+      const isEqual = typeof left === "string" && typeof right === "string" && left === right;
+      return op === "==" ? isEqual : !isEqual;
+    } else if (op === ">" || op === "<" || op === ">=" || op === "<=") {
+      if (typeof left !== "string" || typeof right !== "string") {
+        this.error(`Can't compare text with '${op}' to something that isn't text`, node, {
+          type: "stringComparedToNonString",
+          data: { op },
+        });
+      }
+      return op === ">" ? left > right : op === "<" ? left < right : op === ">=" ? left >= right : left <= right;
+    } else {
+      this.error(`Unknown operator ${op}`, node, { type: "unknownOperator", data: { op } });
+    }
+  }
+
+  private gapBinary(
+    operator: SyntaxNode,
+    left: ILiftoscriptValue | ILiftoscriptGap,
+    right: ILiftoscriptValue | ILiftoscriptGap
+  ): boolean | ILiftoscriptGap {
+    const op = this.getValue(operator);
+    if (op === "&&") {
+      return !!left && !!right;
+    } else if (op === "||") {
+      return !!left || !!right;
+    } else if (operator.type.name === NodeName.Cmp) {
+      return false;
+    }
+    return undefined;
+  }
+
+  private countLoopStep(node: SyntaxNode): void {
+    const budget = this.environment.loopStepBudget;
+    if (budget == null) {
+      return;
+    }
+    this.loopSteps += 1;
+    if (this.loopSteps > budget) {
+      this.error(`This script runs too many loop steps`, node, { type: "loopStepBudget", data: { budget } });
+    }
+  }
+
+  private readBinding(name: string): ILiftoscriptValue | ILiftoscriptGap {
+    const bindings: Readonly<Record<string, ILiftoscriptValue | undefined>> = this.allBindings;
+    return Object.prototype.hasOwnProperty.call(bindings, name) ? bindings[name] : undefined;
+  }
+
+  private operate(
+    op: string,
+    rawLeft: ILiftoscriptValue | ILiftoscriptGap,
+    rawRight: ILiftoscriptValue | ILiftoscriptGap,
+    node: SyntaxNode
+  ): ILiftoscriptVarValue | ILiftoscriptGap {
+    if (this.isDashboard && (rawLeft === undefined || rawRight === undefined)) {
+      return undefined;
+    }
+    const left = rawLeft ?? 0;
+    const right = rawRight ?? 0;
+    if (Array.isArray(left) || Array.isArray(right)) {
+      this.error(`You cannot apply ${op} to arrays`, node, { type: "operatorOnArray", data: { op } });
+    }
+    if (typeof left === "string" || typeof right === "string") {
+      if (op !== "+") {
+        this.error(`Can't apply '${op}' to text`, node, { type: "stringOperator", data: { op } });
+      }
+      return LiftoscriptPrint_formatValue(left) + LiftoscriptPrint_formatValue(right);
+    }
+    if (typeof left === "boolean" || typeof right === "boolean") {
+      this.error(`Unknown operator ${op}`, node, { type: "unknownOperator", data: { op } });
+    }
+    if (op === "+") {
+      return this.add(left, right);
+    } else if (op === "-") {
+      return this.subtract(left, right);
+    } else if (op === "*") {
+      return this.multiply(left, right);
+    } else if (op === "/") {
+      return this.divide(left, right);
+    } else if (op === "%") {
+      return this.modulo(left, right);
+    } else {
+      this.error(`Unknown operator ${op} between ${left} and ${right}`, node, {
+        type: "unknownOperator",
+        data: { op },
+      });
+    }
+  }
+
+  public evaluate(expr: SyntaxNode): ILiftoscriptValue | ILiftoscriptGap {
     if (expr.type.name === NodeName.Program || expr.type.name === NodeName.BlockExpression) {
-      let result: number | boolean | IWeight | (IWeight | IPercentage | number | undefined)[] | IPercentage = 0;
+      let result: ILiftoscriptValue | ILiftoscriptGap = 0;
       for (const child of getChildren(expr)) {
         if (!child.type.isSkipped) {
           result = this.evaluate(child);
@@ -672,47 +1142,41 @@ export class LiftoscriptEvaluator {
       return result;
     } else if (expr.type.name === NodeName.BinaryExpression) {
       const [left, operator, right] = getChildren(expr);
-      const evalLeft = this.evaluate(left);
-      const evalRight = this.evaluate(right);
+      const rawLeft = this.evaluate(left);
+      const rawRight = this.evaluate(right);
+      if (this.isDashboard && (rawLeft === undefined || rawRight === undefined)) {
+        return this.gapBinary(operator, rawLeft, rawRight);
+      }
+      const evalLeft = rawLeft ?? 0;
+      const evalRight = rawRight ?? 0;
       const op = this.getValue(operator);
-      if (typeof evalLeft === "boolean" || typeof evalRight === "boolean") {
+      if (typeof evalLeft === "string" || typeof evalRight === "string") {
+        return operator.type.name === NodeName.Plus || operator.type.name === NodeName.Times
+          ? this.operate(op, evalLeft, evalRight, operator)
+          : this.compareText(op, evalLeft, evalRight, operator);
+      } else if (typeof evalLeft === "boolean" || typeof evalRight === "boolean") {
         if (op === "&&") {
           return evalLeft && evalRight;
         } else if (op === "||") {
           return evalLeft || evalRight;
         } else {
-          this.error(`Unknown operator ${op}`, operator);
+          this.error(`Unknown operator ${op}`, operator, { type: "unknownOperator", data: { op } });
         }
       } else {
         if (op === ">") {
-          return comparing(evalLeft, evalRight, op);
+          return comparing(evalLeft, evalRight, op, this.isDashboard);
         } else if (op === "<") {
-          return comparing(evalLeft, evalRight, op);
+          return comparing(evalLeft, evalRight, op, this.isDashboard);
         } else if (op === ">=") {
-          return comparing(evalLeft, evalRight, op);
+          return comparing(evalLeft, evalRight, op, this.isDashboard);
         } else if (op === "<=") {
-          return comparing(evalLeft, evalRight, op);
+          return comparing(evalLeft, evalRight, op, this.isDashboard);
         } else if (op === "==") {
-          return comparing(evalLeft, evalRight, op);
+          return comparing(evalLeft, evalRight, op, this.isDashboard);
         } else if (op === "!=") {
-          return comparing(evalLeft, evalRight, op);
+          return comparing(evalLeft, evalRight, op, this.isDashboard);
         } else {
-          if (Array.isArray(evalLeft) || Array.isArray(evalRight)) {
-            this.error(`You cannot apply ${op} to arrays`, operator);
-          }
-          if (op === "+") {
-            return this.add(evalLeft, evalRight);
-          } else if (op === "-") {
-            return this.subtract(evalLeft, evalRight);
-          } else if (op === "*") {
-            return this.multiply(evalLeft, evalRight);
-          } else if (op === "/") {
-            return this.divide(evalLeft, evalRight);
-          } else if (op === "%") {
-            return this.modulo(evalLeft, evalRight);
-          } else {
-            this.error(`Unknown operator ${op} between ${evalLeft} and ${evalRight}`, operator);
-          }
+          return this.operate(op, evalLeft, evalRight, operator);
         }
       }
     } else if (expr.type.name === NodeName.NumberExpression) {
@@ -727,6 +1191,8 @@ export class LiftoscriptEvaluator {
     } else if (expr.type.name === NodeName.Percentage) {
       const value = MathUtils_roundFloat(parseFloat(this.getValue(expr)), 2);
       return Weight_buildPct(value);
+    } else if (expr.type.name === NodeName.String) {
+      return LiftoscriptEvaluator.getValueRaw(this.script, expr).slice(1, -1);
     } else if (expr.type.name === NodeName.Ternary) {
       const [condition, then, or] = getChildren(expr);
       return this.evaluate(condition) ? this.evaluate(then) : this.evaluate(or);
@@ -745,10 +1211,11 @@ export class LiftoscriptEvaluator {
       }
       const forIn = this.evaluate(forInExpression);
       if (!Array.isArray(forIn)) {
-        this.error(`for in expression should return an array`, forInExpression);
+        this.error(`for in expression should return an array`, forInExpression, { type: "forInNotArray" });
       }
       const varKey = this.getValue(variableNode).replace("var.", "");
       for (let i = 1; i <= forIn.length; i += 1) {
+        this.countLoopStep(expr);
         this.vars[varKey] = i;
         this.evaluate(blockNode);
       }
@@ -793,15 +1260,15 @@ export class LiftoscriptEvaluator {
       if (variableNode.type.name === NodeName.VariableExpression) {
         const nameNode = variableNode.getChild(NodeName.Keyword);
         if (nameNode == null) {
-          this.error(`Missing variable name`, variableNode);
+          this.error(`Missing variable name`, variableNode, { type: "missingVariableName" });
         }
         const indexExprs = variableNode.getChildren(NodeName.VariableIndex);
         const variable = this.getValue(nameNode);
         if (variable === "rm1") {
           if (indexExprs.length > 0) {
-            this.error(`rm1 is not an array`, expr);
+            this.error(`rm1 is not an array`, expr, { type: "notAnArray", data: { name: "rm1" } });
           }
-          const evaluatedValue = this.evaluate(expression);
+          const evaluatedValue = this.rejectString(this.evaluate(expression), expression, "rm1");
           let value = Array.isArray(evaluatedValue) ? evaluatedValue[0] : evaluatedValue;
           value = value ?? 0;
           value = value === true ? 1 : value === false ? 0 : value;
@@ -815,16 +1282,25 @@ export class LiftoscriptEvaluator {
             variable === "RPE" ||
             variable === "minReps" ||
             variable === "timers" ||
+            variable === "setTime" ||
             variable === "logrpes" ||
             variable === "amraps" ||
             variable === "askweights" ||
             variable === "setVariationIndex" ||
+            variable === "exerciseVariationIndex" ||
             variable === "descriptionIndex" ||
             variable === "numberOfSets")
         ) {
           return this.recordVariableUpdate(variable, expression, indexExprs, "=");
         } else if (this.mode === "update" && variable === "numberOfSets") {
           return this.changeNumberOfSets(expression, "=");
+        } else if (this.mode === "update" && variable === "numberOfWarmupSets") {
+          return this.changeNumberOfWarmupSets(expression, "=");
+        } else if (
+          this.mode === "update" &&
+          (variable === "warmupWeights" || variable === "warmupReps" || variable === "warmupTimers")
+        ) {
+          return this.changeWarmupBinding(variable, expression, indexExprs, "=");
         } else if (
           this.mode === "update" &&
           (variable === "reps" ||
@@ -834,16 +1310,22 @@ export class LiftoscriptEvaluator {
             variable === "logrpes" ||
             variable === "askweights" ||
             variable === "minReps" ||
-            variable === "timers")
+            variable === "timers" ||
+            variable === "setTime")
         ) {
           return this.changeBinding(variable, expression, indexExprs, "=");
         } else {
-          this.error(`Unknown variable '${variable}'`, variableNode);
+          this.error(`Unknown variable '${variable}'`, variableNode, {
+            type: "unknownVariable",
+            data: { name: variable },
+          });
         }
       } else if (variableNode.type.name === NodeName.Variable) {
         const varKey = this.getValue(variableNode).replace("var.", "");
         const value = this.evaluate(expression);
-        if (Weight_is(value) || Weight_isPct(value) || typeof value === "number") {
+        if (value === undefined && this.isDashboard) {
+          this.vars[varKey] = undefined;
+        } else if (Weight_is(value) || Weight_isPct(value) || typeof value === "number" || typeof value === "string") {
           this.vars[varKey] = value;
         } else {
           this.vars[varKey] = value ? 1 : 0;
@@ -859,14 +1341,20 @@ export class LiftoscriptEvaluator {
             if (stateKey in this.state) {
               state = this.state;
             } else {
-              this.error(`There's no state variable '${stateKey}'`, variableNode);
+              this.error(`There's no state variable '${stateKey}'`, variableNode, {
+                type: "unknownStateVariable",
+                data: { stateKey },
+              });
             }
           } else {
-            const indexEval = this.evaluate(indexNode);
-            const index = this.toNumber(indexEval);
+            const indexEval = this.rejectString(this.evaluate(indexNode), indexNode, "an index");
+            const index = this.toNumber(indexEval ?? 0);
             state = this.otherStates[index];
           }
-          const value = this.evaluate(expression);
+          const value = this.rejectString(this.evaluate(expression), expression, `state.${stateKey}`);
+          if (value === undefined && this.isDashboard) {
+            return undefined;
+          }
           if (state != null) {
             if (Weight_is(value) || Weight_isPct(value) || typeof value === "number") {
               state[stateKey] = value;
@@ -894,15 +1382,15 @@ export class LiftoscriptEvaluator {
       if (stateVar.type.name === NodeName.VariableExpression) {
         const nameNode = stateVar.getChild(NodeName.Keyword);
         if (nameNode == null) {
-          this.error(`Missing variable name`, stateVar);
+          this.error(`Missing variable name`, stateVar, { type: "missingVariableName" });
         }
         const indexExprs = stateVar.getChildren(NodeName.VariableIndex);
         const variable = this.getValue(nameNode);
         if (variable === "rm1") {
           if (indexExprs.length > 0) {
-            this.error(`rm1 is not an array`, expr);
+            this.error(`rm1 is not an array`, expr, { type: "notAnArray", data: { name: "rm1" } });
           }
-          const evaluatedValue = this.evaluate(expression);
+          const evaluatedValue = this.rejectString(this.evaluate(expression), expression, "rm1");
           let value = Array.isArray(evaluatedValue) ? evaluatedValue[0] : evaluatedValue;
           value = value ?? 0;
           value = value === true ? 1 : value === false ? 0 : value;
@@ -933,7 +1421,10 @@ export class LiftoscriptEvaluator {
               this.unit
             );
           } else {
-            this.error(`Unknown operator ${op} after ${variable}`, incAssignmentExpr);
+            this.error(`Unknown operator ${op} after ${variable}`, incAssignmentExpr, {
+              type: "unknownAssignmentOperator",
+              data: { op, variable },
+            });
           }
           return this.bindings.rm1;
         } else if (
@@ -943,59 +1434,87 @@ export class LiftoscriptEvaluator {
             variable === "RPE" ||
             variable === "minReps" ||
             variable === "timers" ||
+            variable === "setTime" ||
             variable === "setVariationIndex" ||
+            variable === "exerciseVariationIndex" ||
             variable === "descriptionIndex" ||
             variable === "numberOfSets")
         ) {
           const op = this.getValue(incAssignmentExpr);
           if (op !== "=" && op !== "+=" && op !== "-=" && op !== "*=" && op !== "/=") {
-            this.error(`Unknown operator ${op} after ${variable}`, incAssignmentExpr);
+            this.error(`Unknown operator ${op} after ${variable}`, incAssignmentExpr, {
+              type: "unknownAssignmentOperator",
+              data: { op, variable },
+            });
           }
           return this.recordVariableUpdate(variable, expression, indexExprs, op);
         } else if (this.mode === "update" && variable === "numberOfSets") {
           const op = this.getValue(incAssignmentExpr);
           if (op !== "=" && op !== "+=" && op !== "-=" && op !== "*=" && op !== "/=") {
-            this.error(`Unknown operator ${op} after ${variable}`, incAssignmentExpr);
+            this.error(`Unknown operator ${op} after ${variable}`, incAssignmentExpr, {
+              type: "unknownAssignmentOperator",
+              data: { op, variable },
+            });
           }
           return this.changeNumberOfSets(expression, op);
+        } else if (
+          this.mode === "update" &&
+          (variable === "numberOfWarmupSets" ||
+            variable === "warmupWeights" ||
+            variable === "warmupReps" ||
+            variable === "warmupTimers")
+        ) {
+          const op = this.getValue(incAssignmentExpr);
+          if (op !== "=" && op !== "+=" && op !== "-=" && op !== "*=" && op !== "/=") {
+            this.error(`Unknown operator ${op} after ${variable}`, incAssignmentExpr, {
+              type: "unknownAssignmentOperator",
+              data: { op, variable },
+            });
+          }
+          return variable === "numberOfWarmupSets"
+            ? this.changeNumberOfWarmupSets(expression, op)
+            : this.changeWarmupBinding(variable, expression, indexExprs, op);
         } else if (
           this.mode === "update" &&
           (variable === "reps" ||
             variable === "weights" ||
             variable === "RPE" ||
             variable === "minReps" ||
-            variable === "timers")
+            variable === "timers" ||
+            variable === "setTime")
         ) {
           const op = this.getValue(incAssignmentExpr);
           if (op !== "=" && op !== "+=" && op !== "-=" && op !== "*=" && op !== "/=") {
-            this.error(`Unknown operator ${op} after ${variable}`, incAssignmentExpr);
+            this.error(`Unknown operator ${op} after ${variable}`, incAssignmentExpr, {
+              type: "unknownAssignmentOperator",
+              data: { op, variable },
+            });
           }
           return this.changeBinding(variable, expression, indexExprs, op);
         } else {
-          this.error(`Unknown variable '${variable}'`, stateVar);
+          this.error(`Unknown variable '${variable}'`, stateVar, {
+            type: "unknownVariable",
+            data: { name: variable },
+          });
         }
       } else if (stateVar.type.name === NodeName.Variable) {
         const varKey = this.getValue(stateVar).replace("var.", "");
         let value = this.evaluate(expression);
-        if (!(Weight_is(value) || Weight_isPct(value) || typeof value === "number")) {
+        if (value === undefined && this.isDashboard) {
+          value = undefined;
+        } else if (
+          !(Weight_is(value) || Weight_isPct(value) || typeof value === "number" || typeof value === "string")
+        ) {
           value = value ? 1 : 0;
         }
         const op = this.getValue(incAssignmentExpr);
-        if (op !== "=" && op !== "+=" && op !== "-=" && op !== "*=" && op !== "/=") {
-          this.error(`Unknown operator ${op} after ${varKey}`, incAssignmentExpr);
+        if (op !== "+=" && op !== "-=" && op !== "*=" && op !== "/=") {
+          this.error(`Unknown operator ${op} after ${varKey}`, incAssignmentExpr, {
+            type: "unknownAssignmentOperator",
+            data: { op, variable: varKey },
+          });
         }
-        const currentValue = this.vars[varKey];
-        if (op === "+=") {
-          this.vars[varKey] = this.add(currentValue, value);
-        } else if (op === "-=") {
-          this.vars[varKey] = this.subtract(currentValue, value);
-        } else if (op === "*=") {
-          this.vars[varKey] = this.multiply(currentValue, value);
-        } else if (op === "/=") {
-          this.vars[varKey] = this.divide(currentValue, value);
-        } else {
-          this.error(`Unknown operator ${op} after ${varKey}`, incAssignmentExpr);
-        }
+        this.vars[varKey] = this.operate(op.slice(0, 1), this.vars[varKey], value, incAssignmentExpr);
         return this.vars[varKey];
       } else {
         const indexNode = stateVar.getChild(NodeName.StateVariableIndex);
@@ -1007,15 +1526,21 @@ export class LiftoscriptEvaluator {
             if (stateKey in this.state) {
               state = this.state;
             } else {
-              this.error(`There's no state variable '${stateKey}'`, stateVar);
+              this.error(`There's no state variable '${stateKey}'`, stateVar, {
+                type: "unknownStateVariable",
+                data: { stateKey },
+              });
             }
           } else {
-            const indexEval = this.evaluate(indexNode);
-            const index = this.toNumber(indexEval);
+            const indexEval = this.rejectString(this.evaluate(indexNode), indexNode, "an index");
+            const index = this.toNumber(indexEval ?? 0);
             state = this.otherStates[index];
           }
 
-          let value = this.evaluate(expression);
+          let value = this.rejectString(this.evaluate(expression), expression, `state.${stateKey}`);
+          if (value === undefined && this.isDashboard) {
+            return state?.[stateKey];
+          }
           if (state != null) {
             if (!(Weight_is(value) || Weight_isPct(value) || typeof value === "number")) {
               value = value ? 1 : 0;
@@ -1031,7 +1556,10 @@ export class LiftoscriptEvaluator {
             } else if (op === "/=") {
               state[stateKey] = this.divide(currentValue, value);
             } else {
-              this.error(`Unknown operator ${op} after state.${stateKey}`, incAssignmentExpr);
+              this.error(`Unknown operator ${op} after state.${stateKey}`, incAssignmentExpr, {
+                type: "unknownAssignmentOperator",
+                data: { op, variable: `state.${stateKey}` },
+              });
             }
             return state[stateKey];
           } else {
@@ -1047,14 +1575,36 @@ export class LiftoscriptEvaluator {
       if (keyword == null || keyword.type.name !== NodeName.Keyword) {
         assert(NodeName.BuiltinFunctionExpression);
       }
-      const name = this.getValue(keyword) as keyof typeof fns;
-      if (name != null && this.fns[name] != null) {
-        const argValues = args.map((a) => this.evaluate(a));
-        const fn = this.fns[name];
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        return (fn as any).apply(undefined, [...argValues, this.fnContext, this.bindings]);
+      const name = this.getValue(keyword);
+      if (LiftoscriptFns_isFnName(name) && fns[name] != null) {
+        const argValues = args.map((a, index) => {
+          const value = this.evaluate(a);
+          if (value === undefined && this.isDashboard) {
+            return value;
+          }
+          this.validateFnArg(name, index, a, value);
+          return value;
+        });
+        if (this.isDashboard && !liftoscriptGapAwareFnNames.has(name) && argValues.some((a) => a === undefined)) {
+          return undefined;
+        }
+        const fn = fns[name];
+        if (!this.isDashboard) {
+          // eslint-disable-next-line @typescript-eslint/no-explicit-any
+          return (fn as any)(argValues, this.fnContext, this.allBindings);
+        }
+        try {
+          // eslint-disable-next-line @typescript-eslint/no-explicit-any
+          return (fn as any)(argValues, this.fnContext, this.allBindings);
+        } catch (e) {
+          if (e instanceof LiftoscriptSyntaxError) {
+            throw e;
+          }
+          const message = e instanceof Error ? e.message : String(e);
+          this.error(message, expr, { type: "fnRuntimeError", data: { fn: name } });
+        }
       } else {
-        this.error(`Unknown function '${name}'`, keyword);
+        this.error(`Unknown function '${name}'`, keyword, { type: "unknownFunction", data: { name } });
       }
     } else if (expr.type.name === NodeName.UnaryExpression) {
       const [, expression] = getChildren(expr);
@@ -1070,23 +1620,28 @@ export class LiftoscriptEvaluator {
       if (nameNode == null) {
         assert(NodeName.VariableExpression);
       }
-      const name = this.getValue(nameNode) as keyof IScriptBindings;
+      const name = this.getValue(nameNode);
       if (indexExprs.some((e) => e.type.name !== NodeName.VariableIndex)) {
         assert(NodeName.VariableIndex);
       }
       if (indexExprs.length === 0) {
-        let value = this.bindings[name];
-        if (Array.isArray(value) && name === "minReps") {
-          value = value.map((v, i) => (v as number) ?? this.bindings.reps[i]);
+        const value = this.readBinding(name);
+        if (Array.isArray(value) && name === "minReps" && !this.isDashboard) {
+          return value.map((v, i) => (v as number) ?? this.bindings.reps[i]);
         }
         return value;
       } else if (indexExprs.length === 1) {
         const indexExpr = indexExprs[0];
         const indexNode = getChildren(indexExpr)[0];
         if (indexNode.type.name === NodeName.Wildcard || indexNode.type.name === NodeName.Current) {
-          this.error(`Can't use '*' or '_' as an index when reading from variables`, indexNode);
+          this.error(`Can't use '*' or '_' as an index when reading from variables`, indexNode, {
+            type: "wildcardIndexOnRead",
+          });
         }
-        const indexEval = this.evaluate(indexNode);
+        const indexEval = this.rejectString(this.evaluate(indexNode), indexNode, "an index");
+        if (indexEval === undefined && this.isDashboard) {
+          return undefined;
+        }
         let index: number;
         if (Weight_is(indexEval) || Weight_isPct(indexEval)) {
           index = indexEval.value;
@@ -1096,43 +1651,60 @@ export class LiftoscriptEvaluator {
           index = indexEval ? 1 : 0;
         }
         index -= 1;
-        const binding = this.bindings[name];
+        const binding = this.readBinding(name);
         if (!Array.isArray(binding)) {
-          this.error(`Variable ${name} should be an array`, nameNode);
+          this.error(`Variable ${name} should be an array`, nameNode, { type: "notAnArray", data: { name } });
         }
         if (index >= binding.length) {
-          this.error(`Out of bounds index ${index + 1} for array ${name}`, nameNode);
+          this.error(`Out of bounds index ${index + 1} for array ${name}`, nameNode, {
+            type: "indexOutOfBounds",
+            data: { name, index: index + 1 },
+          });
         }
-        let value = binding[index];
+        const value = binding[index];
         if (value == null) {
-          value = name === "minReps" ? (this.bindings.reps[index] ?? 0) : 0;
+          if (this.isDashboard) {
+            return undefined;
+          }
+          return name === "minReps" ? (this.bindings.reps[index] ?? 0) : 0;
         }
         return value;
       } else {
-        this.error(`Can't use [1:1] syntax when reading from the ${name} variable`, expr);
+        this.error(`Can't use [1:1] syntax when reading from the ${name} variable`, expr, {
+          type: "rangeIndexOnRead",
+          data: { name },
+        });
       }
     } else if (expr.type.name === NodeName.StateVariable) {
       const stateKey = this.getStateKey(expr);
       if (stateKey == null) {
-        this.error(`You cannot read from other exercises states, you can only write to them`, expr);
+        this.error(`You cannot read from other exercises states, you can only write to them`, expr, {
+          type: "otherStateIsWriteOnly",
+        });
       }
       if (stateKey in this.state) {
         return this.state[stateKey];
       } else {
-        this.error(`There's no state variable '${stateKey}'`, expr);
+        this.error(`There's no state variable '${stateKey}'`, expr, {
+          type: "unknownStateVariable",
+          data: { stateKey },
+        });
       }
     } else if (expr.type.name === NodeName.Variable) {
       const varKey = this.getValue(expr).replace("var.", "");
       if (varKey in this.vars) {
         return this.vars[varKey];
       } else {
-        this.error(`There's no variable '${varKey}'`, expr);
+        this.error(`There's no variable '${varKey}'`, expr, { type: "unknownVariable", data: { name: varKey } });
       }
     } else if (expr.type.name === NodeName.ForInExpression) {
       const child = getChildren(expr)[0];
       return this.evaluate(child);
     } else {
-      this.error(`Unknown node type ${expr.node.type.name}`, expr);
+      this.error(`Unknown node type ${expr.node.type.name}`, expr, {
+        type: "unexpectedNode",
+        data: { node: expr.node.type.name },
+      });
     }
   }
 
@@ -1140,35 +1712,41 @@ export class LiftoscriptEvaluator {
     one: IWeight | number | IPercentage,
     two: IWeight | number | IPercentage
   ): IWeight | number | IPercentage {
-    return this.operation(this.bindings.rm1, one, two, (a, b) => a + b);
+    return this.operation(this.rm1, one, two, (a, b) => a + b);
   }
 
   private subtract(
     one: IWeight | number | IPercentage,
     two: IWeight | number | IPercentage
   ): IWeight | number | IPercentage {
-    return this.operation(this.bindings.rm1, one, two, (a, b) => a - b);
+    return this.operation(this.rm1, one, two, (a, b) => a - b);
   }
 
   private multiply(
     one: IWeight | number | IPercentage,
     two: IWeight | number | IPercentage
   ): IWeight | number | IPercentage {
-    return this.operation(this.bindings.rm1, one, two, (a, b) => a * b);
+    return this.operation(this.rm1, one, two, (a, b) => a * b);
   }
 
+  // Division/modulo by zero returns 0 instead of NaN - NaN serializes to null in JSON
+  // and corrupts storage (fails schema validation on the server)
   private divide(
     one: IWeight | number | IPercentage,
     two: IWeight | number | IPercentage
   ): IWeight | number | IPercentage {
-    return this.operation(this.bindings.rm1, one, two, (a, b) => a / b);
+    if (this.isDashboard && Weight_is(one) && Weight_is(two)) {
+      const divisor = Weight_convertTo(two, one.unit).value;
+      return divisor === 0 ? 0 : one.value / divisor;
+    }
+    return this.operation(this.rm1, one, two, (a, b) => (b === 0 ? 0 : a / b));
   }
 
   private modulo(
     one: IWeight | number | IPercentage,
     two: IWeight | number | IPercentage
   ): IWeight | number | IPercentage {
-    return this.operation(undefined, one, two, (a, b) => a % b);
+    return this.operation(undefined, one, two, (a, b) => (b === 0 ? 0 : a % b));
   }
 
   private operation(
@@ -1181,7 +1759,7 @@ export class LiftoscriptEvaluator {
       return Weight_op(onerm, a, b, op);
     } catch (error) {
       const e = error as Error;
-      throw new LiftoscriptSyntaxError(e.message, 0, 0, 0, 0);
+      throw new LiftoscriptSyntaxError(e.message, 0, 0, 0, 0, { type: "invalidWeightOperation" });
     }
   }
 }

@@ -1,5 +1,4 @@
 import { IUndoRedoState } from "../../builder/utils/undoredo";
-import { IExerciseKind } from "../../../models/exercise";
 import {
   IExercisePickerState,
   IExerciseType,
@@ -8,6 +7,7 @@ import {
   IProgramState,
   IProgramStateMetadata,
   IShortDayData,
+  IWarmupSchemeSet,
 } from "../../../types";
 import { IPlannerSyntaxPointer, PlannerSyntaxError } from "../plannerExerciseEvaluator";
 import { SyntaxNode } from "@lezer/common";
@@ -29,6 +29,9 @@ export interface IPlannerProgramExerciseGlobals {
   logRpe?: boolean;
   rpe?: number;
   timer?: number;
+  setTimer?: number;
+  isOverflowSetTimer?: boolean;
+  auto?: boolean;
   percentage?: number;
   weight?: IWeight;
   askWeight?: boolean;
@@ -60,7 +63,9 @@ export type IPlannerProgramExercise = {
   notused?: boolean;
   evaluatedSetVariations: IPlannerProgramExerciseEvaluatedSetVariation[];
   setVariations: IPlannerProgramExerciseSetVariation[];
+  exerciseVariations: IPlannerProgramExerciseVariation[];
   warmupSets?: IPlannerProgramExerciseWarmupSet[];
+  resolvedWarmups?: IPlannerResolvedWarmups;
   descriptions: IProgramExerciseDescriptions;
   globals: IPlannerProgramExerciseGlobals;
   progress?: IProgramExerciseProgress;
@@ -81,6 +86,12 @@ export interface IPlannerProgramExerciseSetVariation {
   isCurrent: boolean;
 }
 
+export interface IPlannerProgramExerciseVariation {
+  exerciseType?: IExerciseType;
+  name: string;
+  isCurrent: boolean;
+}
+
 export interface IPlannerProgramExerciseEvaluatedSetVariation {
   sets: IPlannerProgramExerciseEvaluatedSet[];
   isCurrent: boolean;
@@ -91,6 +102,9 @@ export interface IPlannerProgramExerciseEvaluatedSet {
   weight?: IWeight | IPercentage;
   minrep?: number;
   timer?: number;
+  setTimer?: number;
+  isOverflowSetTimer?: boolean;
+  auto?: boolean;
   rpe?: number;
   logRpe: boolean;
   label?: string;
@@ -102,6 +116,9 @@ export interface IPlannerProgramExerciseEvaluatedSet {
 export interface IPlannerProgramExerciseSet {
   repRange?: IPlannerProgramExerciseRepRange;
   timer?: number;
+  setTimer?: number;
+  isOverflowSetTimer?: boolean;
+  auto?: boolean;
   rpe?: number;
   logRpe?: boolean;
   percentage?: number;
@@ -110,12 +127,13 @@ export interface IPlannerProgramExerciseSet {
   askWeight?: boolean;
 }
 
-export interface IPlannerProgramExerciseWarmupSet {
+export interface IPlannerProgramExerciseWarmupSet extends IWarmupSchemeSet {
   type: "warmup";
-  numberOfSets: number;
-  reps: number;
-  percentage?: number;
-  weight?: IWeight;
+}
+
+export interface IPlannerResolvedWarmups {
+  sets: IPlannerProgramExerciseWarmupSet[];
+  source: { key: string; dayData: Required<IDayData> };
 }
 
 export interface IPlannerProgramExerciseSuperset {
@@ -197,16 +215,9 @@ export interface IPlannerUiFocusedExercise {
 
 export type IPlannerUiMode = "full" | "perday";
 
-export interface IModalExerciseUi {
-  focusedExercise: IPlannerUiFocusedExercise;
-  types: IExerciseKind[];
-  muscleGroups: IScreenMuscle[];
-  exerciseType?: IExerciseType;
-  exerciseKey?: string;
-  fullName?: string;
-  customExerciseName?: string;
-  change?: "all" | "one" | "duplicate";
-}
+export type IPlannerEditMode = "grid" | "ui" | "perday" | "full";
+
+export type IPlannerSidePanelTab = "week" | "day" | "exercise";
 
 export interface IExercisePickerUi {
   state: IExercisePickerState;
@@ -217,16 +228,12 @@ export interface IExercisePickerUi {
 
 export interface IPlannerUi {
   focusedExercise?: IPlannerUiFocusedExercise;
-  modalExercise?: IModalExerciseUi;
   exercisePicker?: IExercisePickerUi;
   exerciseUi: {
     edit: Set<string>;
     collapsed: Set<string>;
   };
   dayUi: {
-    collapsed: Set<string>;
-  };
-  weekUi: {
     collapsed: Set<string>;
   };
   editExerciseModal?: {
@@ -251,33 +258,12 @@ export interface IPlannerUi {
   showMuscleGroupsOverride?: IExerciseType;
   showPreview?: boolean;
   fullTextError?: PlannerSyntaxError;
-  focusedDay?: IDayData & { key?: string };
   showSettingsModal?: boolean;
   tabIndex?: number;
-  mode?: "reorder" | "ui" | "perday" | "full";
-}
-
-export interface IPlannerExerciseUiEditSetBottomSheet {
-  exerciseKey: string;
-  dayInWeekIndex: number;
-  setVariationIndex: number;
-  setIndex: number;
-}
-
-export interface IPlannerExerciseUi {
-  modalExercise?: IModalExerciseUi;
-  exercisePickerState?: IExercisePickerState;
-  isProgressEnabled?: boolean;
-  isUpdateEnabled?: boolean;
-  showAddStateVariableModal?: boolean;
-  showEditProgressScriptModal?: boolean;
-  showEditUpdateScriptModal?: boolean;
-  weekIndex: number;
-  editSetBottomSheet?: IPlannerExerciseUiEditSetBottomSheet;
-  modeTabIndex?: number;
-  acrossWeeksTabIndex?: number;
-  pendingNewKey?: string;
-  fromWorkout?: boolean;
+  mode?: IPlannerEditMode;
+  gridScale?: number;
+  sidePanelTab?: IPlannerSidePanelTab;
+  sidePanelOpen?: boolean;
 }
 
 export interface IPlannerFullText {
@@ -292,10 +278,6 @@ export interface IPlannerState extends IUndoRedoState<{ program: IProgram }> {
   deviceId?: string;
   initialEncodedProgram?: string;
   encodedProgram?: string;
-}
-
-export interface IPlannerExerciseState extends IUndoRedoState<{ program: IProgram }> {
-  ui: IPlannerExerciseUi;
 }
 
 export interface IReuseCandidate {

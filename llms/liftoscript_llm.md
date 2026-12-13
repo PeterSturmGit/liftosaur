@@ -53,6 +53,28 @@ Squat / 3x8                      /// BAD - no weight, will be empty!
 
 The `?+` syntax means "no explicit weight, but ask the user to confirm the inferred weight". Use it with RPE-based exercises when you want the user to record the actual weight used.
 
+## Set Timers (active timers / circuits)
+
+A bare `90s` is the REST timer. To also time the set itself (planks, timed cardio, EMOM/Tabata work intervals), use `setTimer|restTimer` - the `|` is what distinguishes it from a plain rest timer (a bare `90s` stays backwards-compatible):
+
+```
+Plank / 3x1 60s|30s      /// hold 60s, then rest 30s
+Plank / 3x1 60s|?        /// hold 60s, rest = global default (? keeps the default)
+Plank / 1x1 30s+|60s     /// + = count up past 30s, stop manually, record elapsed (AMRAP for timers)
+```
+
+Add `auto` so the workout auto-advances to the next set when the rest timer ends - this is what turns set timers into circuits:
+
+```
+// EMOM - 5 rounds, 5 reps, 1-minute window (0s rest, auto-advance)
+Power Clean / 5x5 135lb 60s|0s auto
+
+// Tabata - 8 rounds of 20s work / 10s rest, record reps (1+ = AMRAP reps)
+Squat, Bodyweight / 8x1+ 20s|10s auto
+```
+
+In `progress`/`update` scripts the set timer is exposed as `setTime[n]` (target) and `completedSetTime[n]` (recorded), e.g. `setTime[1] += 5` or `setTime[1] = completedSetTime[1] + 5`.
+
 ## Equipment
 
 Each exercise has a default equipment type. You can use a short alias (just the name) for the default, or specify non-default equipment after a comma:
@@ -76,7 +98,11 @@ Squat / 5x5 / warmup: 1x5 45lb, 1x3 135lb, 1x1 80%
 Lateral Raise / 3x15 / warmup: none
 ```
 
-Default warmups auto-added unless overridden. Warmup percentages are % of first working set weight (not 1RM). Use `warmup: none` for isolation/bodyweight exercises.
+Default warmups auto-added unless overridden (the user can set their own per-exercise defaults). Warmup percentages are % of first working set weight (not 1RM); `0%` is the empty bar. Use `warmup: none` for isolation/bodyweight exercises. A rest time per warmup set is allowed: `warmup: 1x5 50% 30s, 1x3 80% 90s`.
+
+A `warmup:` carries to later weeks on the same day until another `warmup:` replaces it, so a deload week can write `warmup: none` and the next week can write the ramp again. If no earlier week has one for that day, the first `warmup:` in the program applies.
+
+In `update:` scripts, `warmupWeights`, `warmupReps`, `warmupTimers` and `numberOfWarmupSets` can be changed for the current workout. A percentage there is % of `rm1`. `progress:` scripts can only read them, plus `completedWarmupWeights`, `completedWarmupReps` and `completedNumberOfWarmupSets`.
 
 ## Comments and Descriptions
 
@@ -260,7 +286,10 @@ Script goes between `{~` and `~}`. Runs after workout finishes.
 - `completedReps[n]` / `cr[n]` - actual reps done
 - `completedRepsLeft[n]` - completed reps for left side (unilateral exercises)
 - `RPE[n]`, `completedRPE[n]` - prescribed/actual RPE
-- `timers[n]` - set timer
+- `timers[n]` - rest timer
+- `setTime[n]` - active set timer target (the `60s` in `60s|30s`)
+- `completedSetTime[n]` - actual recorded set-timer duration (right side on unilateral)
+- `completedSetTimeLeft[n]` - recorded left-side duration on unilateral
 - `amraps[n]` - whether set is AMRAP (`1` or `0`)
 - `logrpes[n]` - whether to log RPE (`1` or `0`)
 - `askweights[n]` - whether to ask user for weight (`1` or `0`)
@@ -268,7 +297,8 @@ Script goes between `{~` and `~}`. Runs after workout finishes.
 - `bodyweight` - user's current bodyweight
 - `day`, `week`, `dayInWeek` - current position (1-indexed)
 - `numberOfSets` / `ns`, `programNumberOfSets`, `completedNumberOfSets`
-- `setVariationIndex`, `descriptionIndex`
+- `setVariationIndex`, `exerciseVariationIndex`, `descriptionIndex`
+- `exercise` - the exercise name as the program prints it, with its label, as text: `"t1: Squat"`, `"Squat, Dumbbell"`
 
 Omitting index compares/assigns ALL sets: `completedReps >= reps` checks all sets, `weights += 5lb` increments all.
 
@@ -278,12 +308,13 @@ Omitting index compares/assigns ALL sets: `completedReps >= reps` checks all set
 - `minReps[week:day:setvariation:set]`
 - `RPE[week:day:setvariation:set]`
 - `timers[week:day:setvariation:set]`
+- `setTime[week:day:setvariation:set]`
 - `amraps[week:day:setvariation:set]`
 - `logrpes[week:day:setvariation:set]`
 - `askweights[week:day:setvariation:set]`
 - `rm1`
 - `numberOfSets[week:day:setvariation]`
-- `setVariationIndex`, `descriptionIndex`
+- `setVariationIndex`, `exerciseVariationIndex`, `descriptionIndex`
 
 Omitted leading dimensions default to `*` (all): `weights[5]` = `weights[*:*:*:5]`.
 
@@ -334,6 +365,7 @@ for (var.i in completedReps) {
 
 #### Built-in Functions
 - `floor(x)`, `ceil(x)`, `round(x)` - rounding
+- `random(min, max)` - random whole number, both bounds included, whole-number args only; same workout → same numbers, new number on each call. In `progress`, `reps[i] = x` writes don't change later `reps[i]` reads, so shuffle sets in `update` with `if (setIndex == 0)`
 - `sum(array)` - sum all values: `sum(completedReps)`
 - `min(array)`, `max(array)` - min/max of array
 - `rpeMultiplier(reps, rpe)` - returns 1RM multiplier
@@ -343,7 +375,9 @@ for (var.i in completedReps) {
 - `roundWeight(weight)` - rounds weight to nearest valid plate increment based on equipment
 - `zeroOrGte(array1, array2)` - true if each element in array1 is 0 or >= corresponding element in array2
 - `sets(from, to, minReps, maxReps, isAmrap, weight, timer, rpe, logRpe)` - update only
-- `print(val1, val2, ...)` - debug output, accepts numbers/weights/percentages; visible in playground or after finishing exercise
+- `print(val1, val2, ...)` - debug output, accepts numbers/weights/percentages/text; one line per call, values joined with `, `; visible in playground or after finishing exercise
+- `isProgramExercise("t1: Squat")` - true if the script runs for that program line. Label must match; equipment defaults to the exercise's default equipment; case and aliases don't matter, same as exercise names in the program
+- `isExercise("Squat")` - true if the exercise is that movement, any label. No equipment means the default equipment (barbell for Squat); `isExercise("Squat, Dumbbell")` for another
 
 #### Operators
 - Math: `+`, `-`, `*`, `/`, `%`
@@ -351,6 +385,25 @@ for (var.i in completedReps) {
 - Logic: `&&`, `||`, `!`
 - Ternary: `a > b ? x : y`
 - If/else: `if (...) { } else if (...) { } else { }`
+
+#### Text
+Text goes in double quotes: `"heavy"`. It can't contain `"`, `\`, `~` or a line break.
+- `+` joins text: `"e1RM: " + rm1` gives `e1RM: 225lb`. Numbers print with up to 2 decimals.
+- `==` and `!=` compare exactly, case-sensitive. Text never equals a number.
+- `<`, `>`, `<=`, `>=` work between two texts only.
+- `-`, `*`, `/`, `%` on text are errors.
+- In `if`, `!`, `&&`, `||`: `""` is false, any other text is true. `&&` and `||` return `true` or `false`.
+- `var.x` can hold text. `state`, `weights`, `reps`, `rm1` and other set variables can't, and text can't be an index.
+
+Use `isProgramExercise`/`isExercise` in templates to branch per exercise:
+```
+t1 / used: none / 3x5 / progress: custom() {~
+  if (completedReps >= reps) {
+    weights += isExercise("Deadlift") ? 10lb : 5lb
+  }
+  print("e1RM: " + calculate1RM(completedWeights[1], completedReps[1]))
+~}
+```
 
 ### Update Scripts
 
@@ -364,7 +417,7 @@ Bench Press / 3x8 / update: custom() {~
 ~}
 ```
 
-Extra read var: `setIndex` (0 = initial run before any sets). Writable: `weights[set]`, `reps[set]`, `minReps[set]`, `RPE[set]`, `timers[set]`, `numberOfSets`, `amraps[set]`, `logrpes[set]`, `askweights[set]` (no week/day targeting). Cannot modify already-completed sets.
+Extra read var: `setIndex` (0 = initial run before any sets). Writable: `weights[set]`, `reps[set]`, `minReps[set]`, `RPE[set]`, `timers[set]`, `setTime[set]`, `numberOfSets`, `amraps[set]`, `logrpes[set]`, `askweights[set]` (no week/day targeting). Cannot modify already-completed sets.
 
 You can specify both `update: custom()` and any `progress:` on the same exercise.
 
@@ -499,6 +552,22 @@ Squat / 5x3 / 6x2 / 10x1 / progress: custom() {~
 ```
 
 Current variation marked with `!`: `Squat / 5x3 / ! 6x2 / 10x1`.
+
+## Exercise Variations
+
+Switch the **movement itself** (not just the set scheme) via `exerciseVariationIndex` - for progression ladders. List movements separated by `|` in the name section:
+```
+Squat, Bodyweight | Pistol Squat | Front Squat / 3x8 / progress: custom() {~
+  if (completedReps >= reps) {
+    exerciseVariationIndex += 1
+  }
+~}
+```
+Current variation marked with `!`: `Squat, Bodyweight | ! Pistol Squat | Front Squat`. First is current by default. `exerciseVariationIndex` is 1-based and wraps mod length.
+
+- Sets/reps/weights/progress are SHARED across variations; only the movement changes (combine with set variations for per-movement schemes). `%`/RPE resolve against the current variation's own 1RM.
+- A multi-variation exercise CANNOT be a reuse target (`...Squat` throws) - move shared sets into a `used: none` template. It CAN be a reuse consumer.
+- Label comes from the first variation only.
 
 ## Number of Sets Progression
 

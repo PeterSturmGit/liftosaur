@@ -2,55 +2,34 @@ import { Exercise_get, Exercise_getIsUnilateral, Exercise_fullName } from "../mo
 import { ExerciseImageUtils_url } from "../models/exerciseImage";
 import { Program_evaluate, Program_getProgramExercise } from "../models/program";
 import { ProgramExercise_hasUserPromptedVars } from "../models/programExercise";
-import { Progress_shouldShowAmrapModal, Progress_getNextEntry } from "../models/progress";
-import { ISetsStatus, Reps_setsStatus, Reps_findNextSetIndex } from "../models/set";
-import { Weight_calculatePlates, Weight_print, Weight_formatOneSide } from "../models/weight";
+import { Progress_shouldShowAmrapModal, Progress_getNextEntry, Progress_getActiveSetTimer } from "../models/progress";
+import { Reps_setsStatus, Reps_findNextSetIndex, Reps_displayWeight } from "../models/set";
+import { Weight_realizeLoad, Weight_print } from "../models/weight";
+import { EquipmentLoadText_line } from "../models/equipmentLoadText";
 import { IPlannerProgramExercise } from "../pages/planner/models/types";
 import { IHistoryRecord, IProgram, ISettings, ISubscription } from "../types";
+import { TimedSet_toView } from "../models/timedSet";
 import { n } from "./math";
-import { NativeWorkoutBridge_updateLiveActivity } from "./nativeWorkoutBridge";
-import { SendMessage_print } from "./sendMessage";
+import {
+  ILiveActivityEntry,
+  ILiveActivityGetReady,
+  ILiveActivitySetTimer,
+  ILiveActivityState,
+} from "./liveActivityState";
+import { INativeEffect } from "../models/nativeEffects";
 import { Subscriptions_hasSubscription } from "./subscriptions";
 import { UrlUtils_build } from "./url";
 
 declare const __HOST__: string;
 
-export interface ILiveActivitySet {
-  status: ISetsStatus;
-  isWarmup: boolean;
-}
-
-export interface ILiveActivityEntry {
-  exerciseName: string;
-  currentSet: number;
-  totalSets: number;
-  completedSets: ILiveActivitySet[];
-  canCompleteFromLiveActivity: boolean;
-  isWarmup: boolean;
-  entryIndex: number;
-  setIndex: number;
-
-  exerciseImageUrl?: string;
-  targetReps?: string;
-  targetWeight?: string;
-  targetRPE?: string;
-  targetTimer?: string;
-  plates?: string;
-  currentWeight?: string;
-  currentReps?: string;
-}
-
-export interface ILiveActivityRest {
-  restTimerSince: number;
-  restTimer: number;
-}
-
-export interface ILiveActivityState {
-  restTimer?: ILiveActivityRest;
-  historyEntryState?: ILiveActivityEntry;
-  workoutStartTimestamp: number;
-  ignoreDoNotDisturb: boolean;
-}
+export type {
+  ILiveActivitySet,
+  ILiveActivityEntry,
+  ILiveActivityRest,
+  ILiveActivitySetTimer,
+  ILiveActivityGetReady,
+  ILiveActivityState,
+} from "./liveActivityState";
 
 export function LiveActivityManager_getLiveActivityEntry(
   progress: IHistoryRecord,
@@ -73,10 +52,11 @@ export function LiveActivityManager_getLiveActivityEntry(
     return undefined;
   }
   const isNextSetWarmup = setIndex < entry.warmupSets.length;
-  const weightForPlates = set.completedWeight ?? set.weight;
-  const plates = weightForPlates
-    ? Weight_calculatePlates(weightForPlates, settings, weightForPlates.unit || settings.units, entry.exercise)
+  const weightForPlates = Reps_displayWeight(set);
+  const load = weightForPlates
+    ? Weight_realizeLoad(weightForPlates, settings, entry.exercise, isNextSetWarmup)
     : undefined;
+  const loadText = EquipmentLoadText_line(load);
   let exerciseImageUrl = ExerciseImageUtils_url(exercise, "small", settings);
   if (exerciseImageUrl) {
     exerciseImageUrl = UrlUtils_build(exerciseImageUrl, __HOST__)?.toString();
@@ -95,7 +75,7 @@ export function LiveActivityManager_getLiveActivityEntry(
     isUnilateral && set.completedRepsLeft != null
       ? `${set.completedRepsLeft}/${set.completedReps ?? set.reps ?? 0}`
       : (set.completedReps ?? set.reps);
-  const currentWeight = set.completedWeight ?? set.weight;
+  const currentWeight = Reps_displayWeight(set);
   const state: ILiveActivityEntry = {
     exerciseName: Exercise_fullName(exercise, settings),
     exerciseImageUrl,
@@ -107,21 +87,24 @@ export function LiveActivityManager_getLiveActivityEntry(
       status: Reps_setsStatus([s]),
       isWarmup: i < entry.warmupSets.length,
     })),
-    targetReps: set.reps ? `${n(set.reps)}${set.isAmrap ? "+" : ""}` : undefined,
+    targetReps: set.reps
+      ? `${set.minReps != null ? `${n(set.minReps)}-` : ""}${n(set.reps)}${set.isAmrap ? "+" : ""}`
+      : undefined,
     targetWeight: set.weight ? `${Weight_print(set.weight)}${set.askWeight ? "+" : ""}` : undefined,
     targetRPE: set.rpe != null ? `${n(set.rpe)}${set.logRpe ? "+" : ""}` : undefined,
     targetTimer: set.timer != null ? set.timer.toString() : undefined,
-    plates:
-      (plates?.plates || []).length > 0 ? Weight_formatOneSide(settings, plates?.plates || [], entry.exercise) : "None",
+    plates: loadText !== "" ? loadText : "None",
     currentWeight: currentWeight != null ? Weight_print(currentWeight) : undefined,
     currentReps: currentReps != null ? currentReps.toString() : undefined,
     isWarmup: isNextSetWarmup,
     canCompleteFromLiveActivity,
+    isSetTimer: set.setTimer != null,
   };
   return state;
 }
 
 export function LiveActivityManager_updateProgressLiveActivity(
+  effects: INativeEffect[],
   program: IProgram | undefined,
   progress: IHistoryRecord,
   settings: ISettings,
@@ -138,6 +121,7 @@ export function LiveActivityManager_updateProgressLiveActivity(
       ? Program_getProgramExercise(progress.day, evaluatedProgram, entry.programExerciseId)
       : undefined;
   LiveActivityManager_updateLiveActivity(
+    effects,
     progress,
     entryIndex,
     setIndex,
@@ -150,6 +134,7 @@ export function LiveActivityManager_updateProgressLiveActivity(
 }
 
 export function LiveActivityManager_updateLiveActivity(
+  effects: INativeEffect[],
   progress: IHistoryRecord,
   entryIndex: number | undefined,
   setIndex: number | undefined,
@@ -162,32 +147,78 @@ export function LiveActivityManager_updateLiveActivity(
   if (!subscription || !Subscriptions_hasSubscription(subscription)) {
     return;
   }
-  const liveActivityEntry = LiveActivityManager_getLiveActivityEntry(
+  let liveActivityEntry = LiveActivityManager_getLiveActivityEntry(
     progress,
     entryIndex,
     setIndex,
     programExercise,
     settings
   );
+
+  // A running set timer takes over the live activity entirely: it shows the timed set's
+  // count-up clock and "complete the set" buttons instead of the next-exercise/rest layout.
+  const view = TimedSet_toView(progress, Progress_getActiveSetTimer(progress), settings);
+  let setTimerState: ILiveActivitySetTimer | undefined;
+  let getReadyState: ILiveActivityGetReady | undefined;
+  if (view != null) {
+    liveActivityEntry =
+      LiveActivityManager_getLiveActivityEntry(
+        progress,
+        view.entryIndex,
+        view.currentSet - 1,
+        programExercise,
+        settings
+      ) ?? liveActivityEntry;
+    if (view.stage === "work") {
+      setTimerState = {
+        setTimerSince: view.startedAt,
+        setTimer: view.targetSeconds,
+        isOverflow: view.isOverflow,
+        isCompleted: view.isCompleted,
+        entryIndex: view.entryIndex,
+        setIndex: view.setIndex,
+        restTimer: view.restSeconds,
+        phaseId: view.phaseId,
+        side: view.side,
+        recordedThisSide: view.recordedThisSide,
+      };
+    } else {
+      getReadyState = {
+        getReadySince: view.startedAt,
+        getReady: view.getReadySeconds,
+        entryIndex: view.entryIndex,
+        setIndex: view.setIndex,
+        setTimer: view.targetSeconds,
+        phaseId: view.phaseId,
+        side: view.side,
+      };
+    }
+  }
+
+  const restingSet =
+    progress.timerEntryIndex != null && progress.timerSetIndex != null
+      ? progress.entries[progress.timerEntryIndex]?.sets[progress.timerSetIndex]
+      : undefined;
   const attributes: ILiveActivityState = {
     workoutStartTimestamp: progress.startTime,
     historyEntryState: liveActivityEntry,
+    setTimer: setTimerState,
+    getReady: getReadyState,
     restTimer:
-      progress.timerSince != null && progress.timer != null
+      setTimerState == null && getReadyState == null && progress.timerSince != null && progress.timer != null
         ? {
             restTimerSince: restTimerSince ?? progress.timerSince,
             restTimer: restTimer ?? progress.timer,
+            isAuto: !!restingSet?.auto,
           }
         : undefined,
     ignoreDoNotDisturb: !!settings.ignoreDoNotDisturb,
   };
-  SendMessage_print(
-    `Main App: Updating live activity for ${liveActivityEntry?.exerciseName} (${liveActivityEntry?.entryIndex}/${liveActivityEntry?.setIndex})`
-  );
-  NativeWorkoutBridge_updateLiveActivity(attributes);
+  effects.push({ type: "updateLiveActivity", state: attributes });
 }
 
 export function LiveActivityManager_updateLiveActivityForNextEntry(
+  effects: INativeEffect[],
   progress: IHistoryRecord,
   entryIndex: number,
   mode: "workout" | "warmup",
@@ -203,6 +234,7 @@ export function LiveActivityManager_updateLiveActivityForNextEntry(
   const nextEntryIndex = nextEntry ? progress.entries.indexOf(nextEntry) : undefined;
   const nextSetIndex = nextEntry ? Reps_findNextSetIndex(nextEntry) : undefined;
   LiveActivityManager_updateLiveActivity(
+    effects,
     progress,
     nextEntryIndex,
     nextSetIndex,

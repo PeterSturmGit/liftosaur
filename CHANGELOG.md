@@ -8,10 +8,508 @@
   Use bullet lists (- ...) only when you want bullets to render as actual bullets.
 
   Custom inline directives:
-    ::icon-discord::, ::icon-doc::, ::icon-swap::, ::icon-help::
+    ::icon-discord::, ::icon-doc::, ::icon-swap::, ::icon-help::, ::icon-edit2::, ::icon-preview::
+    Editor mode buttons: ::icon-reorder:: (grid), ::icon-ui-mode:: (per-day UI),
+      ::icon-day-text-mode:: (per-day text), ::icon-full-text-mode:: (full text)
     [label](internal:/path)        — internal app/website link
     ```liftoscript ... ```          — Liftoscript code block with syntax highlighting
+    ```liftograph ... ```           — Liftograph (dashboard) code block with syntax highlighting
 -->
+
+---
+date: 2026-11-23
+title: Big warmups rework
+---
+
+Warmups got a big rework:
+
+There were always some **Default warmups per exercise.**, but they were hidden. From now on, you can see and change them. Go to **Exercise Stats** screen - there's **Default Warmups** section, where you can either fully disable them for this exercise, or change the default.
+
+You can specify **Different warmups in different weeks.** in your program now. `warmup:` now works like descriptions. It applies to later weeks on the same day, until the next `warmup:` changes it. So a deload week can turn warmups off, and the next week brings them back:
+
+```liftoscript
+# Week 1
+## Day 1
+Squat / 3x5 / 200lb / warmup: 1x5 45lb, 1x3 135lb
+
+# Week 4
+## Day 1
+Squat / 3x5 / 150lb / warmup: none
+
+# Week 5
+## Day 1
+Squat / 3x5 / 210lb / warmup: 1x5 45lb, 1x3 135lb
+```
+
+**Rest time per warmup set.**: Add it after the weight: `warmup: 1x5 50% 30s, 1x3 80% 90s`.
+
+**Warmups in scripts.** `update:` scripts can change warmups with `warmupWeights`, `warmupReps`, `warmupTimers` and `numberOfWarmupSets`, e.g. drop them on a deload week. `progress:` scripts and dashboards can read them.
+
+---
+date: 2026-11-21
+title: Choose your 1RM formula - RTS, Epley, Brzycki or Lombardi
+---
+
+You can now pick the formula Liftosaur uses to convert between reps, RPE and % of 1RM. Go to **Me** -> **Settings** -> **1RM Formula**.
+
+* **RTS (Tuchscherer)** - the default, same as before. Based on Mike Tuchscherer's RPE chart.
+* **Epley** - a classic formula. It gives heavier weights on high-rep sets: 67% of 1RM for 15 reps, vs 60% with RTS.
+* **Brzycki** - another classic. Up to 15 reps it's within 2% of RTS, and it drops faster after that.
+* **Lombardi** - the most generous on high-rep sets: 76% of 1RM for 15 reps.
+
+---
+date: 2026-11-19
+title: Set program weights to workout weights if they differ during workout
+---
+
+If you lift a different weight than the program says (e.g. 185 lb instead of 210 lb), the set now shows a line: **185 lb instead of 210 lb · Update program…**
+
+If was confusing, and also slightly inconvenient that changing the weight in a workout only affects that workout. Next time, the app would give you the program weight again. So now, if you want to preserve the workout weight in the program, you can tap **Update program…**.
+
+It opens a sheet with all the weights of that exercise in the program, grouped by weeks and days. The app scales them by the same ratio as your change, and rounds them to your plates. You can edit any of them. Tap **Apply**, and the app changes the weights in the program, and today's remaining sets use the new weights too.
+
+The line only shows up for sets with a fixed weight (like `3x5 210lb`), it doesn't show up for percentage of 1RMs - since you can easily just tweak 1RM.
+
+---
+date: 2026-11-16
+title: Added Friends
+---
+
+You can now follow your friends' training in Liftosaur. Go to the **Me** -> **Friends**, and invite a friend. You can share a link, or show them a QR code to scan. Anyone with the link can ask to follow you for 7 days.
+
+Following is one-way. When someone asks to follow you, you approve the request and choose what they can see:
+
+* **Workouts** - exercises, sets, reps and weights. Always on.
+* **Exercise & workout notes** - the notes you write on exercises and workouts.
+* **See and edit my programs** - handy if a friend is your coach. They can open your programs and change them, and you'll see their changes under **Program edits** on the Program screen.
+
+Your friends' workouts show up in a feed on the **Home** tab. You can like their workouts.
+
+There's a new screen where you can control what notifications you get: **Me** -> **Notifications**.
+
+On the liftosaur.com site, there's a new Friends page, and you can see the list of friends there, and also edit their programs from there.
+
+You can also access your friends workouts and programs, and even edit your friends programs through MCP (if they allowed to do so via permissions)
+
+---
+date: 2026-11-11
+title: 📈 Graphs redesign - Dashboards!
+---
+
+The Graphs tab is now called **Dashboards**! You can add widgets there, in rows of 1 to 4 items, with your own headings and notes between them.
+
+There are 5 kinds of widgets:
+
+* **Graph** - lines, bars or dots over time. You can put several lines on one graph, e.g. Squat and Deadlift e1RM, or bodyweight on a second axis next to your bench.
+* **Value** - one big number, like your current e1RM, with the change since e.g. 4 weeks ago and a small trend line under it.
+* **Muscles** - a body map and the sets per week for each muscle group.
+* **Calendar** - your training days for the last few months, and your week streak.
+* **Text** - headings and notes, with Markdown.
+
+Graphs can show way more than before. For an exercise - they can show max weight, e1RM, volume or max reps, filtered by program, day or label (e.g. only T1 squats). For the workouts - they can show total volume, sets or volume per muscle group, workout duration, workouts per week. Can show bodyweight, body fat, body measurements, and sleep, calories and protein from Apple Health / Health Connect. You can also group graph points by week or month, and smooth jumpy lines with a moving average.
+
+You can have up to 20 dashboards - e.g. one for strength, one for body composition, one for your current program. Tap the dashboard name at the top of the Graphs tab to switch between them or make a new one. Tap the pencil to edit it.
+
+The graphs that were previously on the Graphs tab should be migrated to the new Dashboard.
+
+Under the hood, every dashboard is written in an extension of Liftoscript, that supports graphs now - similar to how programs are. You don't need to learn it, the edit screen has forms for everything. But you can switch to the text and edit it directly, and do things the forms can't - like define what you want to plot exactly. You have the same access to workouts variables there like in `progress` blocks in Liftoscript, and you can use `point()` function to add points to the graphs or calculate values. You can read about the syntax in the [docs](internal:/docs/liftograph).
+
+For example, you can add the "Rep-max curve" graph - where x-axis is reps, and y-axis is max weight, like this:
+
+```liftograph
+graph / range: 1y {
+  name: Squat / source: exercise(Squat) / group: max {~
+    for (var.i in completedReps) {
+      point(completedReps[var.i], completedWeights[var.i])
+    }
+  ~}
+}
+```
+
+Probably the easiest way to get a nice dashboard though is to ask an AI. If you connect ChatGPT or Claude through the [MCP server](internal:/docs/mcp), and ask something like "make me a dashboard with my bench and squat e1RM, weekly chest and back sets, and my bodyweight". It writes the dashboard, checks it against your data, and saves it - and it will show up on your Dashboards tab right away.
+
+---
+date: 2026-10-28
+title: Strings support in Liftoscript
+---
+
+Liftoscript now supports strings. The main use is better `print()` messages, which before could only show numbers and weights:
+
+```liftoscript
+print("Hit all reps, adding 5lb. e1RM: " + calculate1RM(completedWeights[1], completedReps[1]))
+```
+
+You can also check which exercise runs the script. It is handy in templates shared between several exercises. There's a new `exercise` variable with the exercise name (like `t1: Squat`), and two new functions:
+
+* `isExercise("Squat")` - true if it's a Squat, with any label. Add the equipment to be more specific: `isExercise("Bench Press, Dumbbell")`
+* `isProgramExercise("t1: Squat")` - matches the exercise with its label, like it's written in the program text
+
+```liftoscript
+if (completedReps >= reps) {
+  weights += isExercise("Deadlift") ? 10lb : 5lb
+}
+```
+
+You can store text in `var.` variables, compare it with `==` / `!=`, and join it with `+`. Text can't go into state variables, weights, reps, etc - you'll get an error for that.
+
+---
+date: 2026-10-25
+title: More muscle groups and a new muscle map
+---
+
+The muscle groups used to be a bit coarse, as well as the range of sets per muscle group was.
+I dug into existing research, and also into the available literature on weekly volume per muscle group, and what should the muscle groups even be, and ended up with revamped muscle groups:
+
+* Shoulders got split into Front, Side and Rear Delts
+* Back got split into Lats, Upper Back and Lower Back
+* Forearms got split into Forearm Flexors and Forearm Extensors
+
+There are also new groups - Upper Traps, Neck, Rotator Cuff, Obliques, Hip Flexors, Abductors and Adductors.
+
+For the weekly set ranges in the program settings, there are now 3 presets:
+
+* Low (4-10 sets)
+* Moderate (10-18 sets)
+* High (18-30 sets)
+
+The muscle map in the program stats and week insights is new too. It became more detailed, and now highlights the specific muscles you work, including the ones that are not in any group (like serratus or the front of the shins).
+
+---
+date: 2026-10-20
+title: Redesigned the equipment setup
+---
+
+It used to be that equipment only supported plates load and fixed weights load - you set base, specify plates or fixed weights, and maybe also switch it to "assisting" mode for assisted dips/pullups.
+
+From now on, there's 5 types of equipment instead:
+
+* Plates - barbell, loaded dumbbells, leverage machines (including multihorn ones), belts, etc
+* Fixed weights - kettlebells, fixed dumbbells, with ability to specify ranges of those
+* Weight stack - cable machines, with additional weights (like magnets) support
+* Bands - with ability to combine them
+* Electric - Voltra, Tonal, etc
+
+You can now also exclude plates / weights from warmup, for bodyweight-related ones - specify the percentage ratio of bodyweight (e.g. 80% for pullups), change rounding between down/nearest, specify pull ratio for cables, etc etc.
+
+You can also easily clone the equipment right during the workout, e.g. for cable machines that use a different stack.
+
+Pretty big change, but hopefully will make it more flexible for the programs for full gyms with lots of machines.
+
+---
+date: 2026-10-03
+title: Redesigned the web editor
+---
+
+Now the [Web Editor's UI](https://www.liftosaur.com/planner) is matching the UI of the Program tab in the app. It now also got the new "Reorder" tab, where
+you can edit the program structure by dragging things around. Also you don't need to do "Apply" from the full mode like before, anything you change in the Full Text automatically gets applied across other tabs as well, so you can switch between tabs freely.
+
+But for the rest of it - it's the same functionality, just moved things around a bit.
+
+---
+date: 2026-09-29
+title: Show heart rate on the workout screen
+---
+
+On iOS, it now shows the heart rate (if available) on the workout screen. It takes it from the Apple Watch - if you have them. Alternatively, it can also get the heart rate from AirPods 3 Pro as well.
+
+---
+date: 2026-09-22
+title: Redesign of the workout screen
+---
+
+Redesigned the workout screen. Main goal was to declutter it, make it easier to use with shaking hands after heavy weight, and also ability to see things in distance (e.g. when your phone is laying down on a bench).
+
+So, did the following changes. For the next set:
+
+* The next set is **expanded** now, gets a large reps/weight fields, plates, and large checkmark button.
+* It also shows the best/last/same day reps/weights underneath.
+* Swiping of a set is gone, there's ::icon-edit2:: icon to edit/delete it now
+* You can expand / collapse sets by tapping on them
+
+Also:
+
+* Workout/exercise notes are toggleable now, in the kebab or cog menus
+* Delete, help, etc also moved to the kebab menu
+* You reorder exercises now by long-tapping and dragging them
+* AMRAP modal got bigger inputs and buttons
+
+And there're also some other minor tweaks here and there.
+
+---
+date: 2026-09-19
+title: Realtime sync on the phone
+---
+
+Now if you update your workouts or programs or anything outside of the app - e.g. via Claude/ChatGPT, via API, from Web Editor, etc - the phone will get the updates in real time. No need to close/open the app anymore.
+
+---
+date: 2026-09-17
+title: Editable preview in bottom sheet Liftoscript editor
+---
+
+There's a preview icon ::icon-preview:: in the bottom sheet Liftoscript editor on the right of the pills.
+It shows how the exercise liftoscript looks with all resolved reuses. E.g. if it shows:
+
+```liftoscript
+Squat / ...t1
+```
+and t1 is defined like
+
+```liftoscript
+t1 / used: none / 3x8 100lb
+```
+
+it will show
+
+```liftoscript
+Squat / 3x8 100lb
+```
+
+Now that preview is editable. You can tap e.g. on that `100lb` in `t1` and change it to e.g. `105lb`, and the
+original exercise text will have that override - becomes:
+
+```liftoscript
+Squat / ...t1 / 105lb
+```
+
+It's useful when you need to tweak some values of the reusing exercise, but they only exist in the reused exercise.
+
+---
+date: 2026-09-09
+title: Time-based exercises: Countdown and unilateral exercises support
+---
+
+There's now a countdown timer for the time-based exercises. It starts when you approach the end of rest time.
+You can set it in **Me -> Timers**.
+
+Also, now the unilateral exercises will present 2 set timers one after another - for the left, and the for right side. With the countdown in-between as well.
+
+Countdown is extracted from the rest time:
+* With `30s|60s`, and countdown == 5s, your rest time would be `55s`, and then `5s` countdown would start. If you want to disable countdown completely on specific exercise.
+* With `30s|0s` there will be no countdown (and if it's unilateral - no countdown between sides)
+
+---
+date: 2026-09-01
+title: Autocompletion suggestions in freeform mode in Liftoscript editor
+---
+
+Now if in the freeform mode in Liftoscript editor you have autocompletion. It'll suggest the exercise names,
+variable names in `progress`/`update` blocks, the template names when you add reusing, etc etc.
+
+---
+date: 2026-08-28
+title: New grid view for structuring the program
+---
+
+Huge change on the Program screen - the previous ::icon-reorder:: that let you reorder weeks now is waaay more powerful.
+
+Now, that mode shows a calendar-like view grid view of your program. If your exercises span multiple weeks with repeat ranges, you'll see them as a single strip crossing multiple weeks. You can drag the end of that strip to extend it to more weeks - and it'll adjust the repeat ranges.
+
+When you select an exercise, it now highlights the template it reuses.
+
+Everything is draggable there, you can long-tap and then drag exercises to reorder within the same day, and across days.
+You can also drag weeks to reorder them. When you select a day and drag - it drags across all weeks though - because the program layout is usually the same across all weeks, and dragging a single day in a multiweek program likely would break the program.
+
+You can pinch-zoom the grid to scale the weeks. All that stuff hopefully gives you a good birds-eye view of your entire program (especially useful if it's multiweek), and you can easily restructure across all of the weeks.
+
+You can also add multiple exercises from the same picker now there.
+
+I'm thinking to eventually remove per-day mode as well (the ::icon-ui-mode:: mode), that new view should do pretty much all the same things. But let me know what you think!
+
+And yeah, it was a massive and very complex change, so let me know if you find any bugs or issues - in Discord, Reddit, or by emailing to **info@liftosaur.com**.
+
+---
+date: 2026-08-17
+title: Some Liftoeditor improvements
+---
+
+1. If you tap ::icon-edit2:: icon on the workout screen, it now opens the liftoeditor in a bottomsheet with the current program day, that you can edit.
+
+2. You can reorder exercises in the editor by long-press and dragging them.
+
+3. On the "Edit Program Exercise" sheet, there's ::icon-preview:: icon that shows the preview of the exercise with all the reuses filled in.
+
+4. On the "Edit Program Exercise" it also will tell you if the progress is defined on some other week/day, and you jump there, or show it right for this week/day, editable.
+
+---
+date: 2026-08-12
+title: Improvements in exercise swapping during workout
+---
+
+When you swap an exercise during a workout, it now remembers the last exercises you swapped, and offers them in a "Recent" section at the top of the exercise picker. That should make doing repeated swaps faster.
+
+Also, it used to keep the same weight when you swap to an adhoc exercise. Which only makes sense if you used 1RM percentage weights. But for absolute weights it almost never makes sense.
+
+So, now it'll try to adjust the weight. It'll try to find the latest weights you did for the same reps in history, and use that weight. If it couldn't - it'll try to find the closest and infer from it. If it couldn't - it'll infer the weights from 1RM.
+
+And for warmups - it'll check if you have specific warmup config in your current program for that exercise, and will use that if it's there. Otherwise - just fallback to the default warmups.
+
+---
+date: 2026-08-11
+title: Swapping an exercise now adjusts the weights to match
+---
+
+When you swapped an exercise mid-workout, only the exercise changed - the weights stayed exactly as they were. That's fine if your program uses percentages of 1RM, but if it uses absolute weights, you'd swap Leg Press for a Lateral Raise and end up staring at a 500lb lateral raise.
+
+Now the weights come along with the swap. For each set, the app looks at your history for the exercise you're swapping **to**, finds the set closest in reps to what you're about to do, and converts that weight to your target reps and RPE. If the reps and RPE match, you just get the weight you actually lifted last time. Sets with different reps each get their own weight, so a 12/10/8 pyramid comes back as a pyramid.
+
+If you've never done the new exercise before, it falls back to your 1RM for it, or the exercise's default starting weight if you haven't set one - which is what percentage-based sets have always done on a swap. Either way, correcting it once is enough: your correction becomes history, so the next swap picks it up.
+
+Warmups get rebuilt for the new exercise too - from the warmups your program defines for it if it has any, and from that exercise's defaults otherwise.
+
+---
+date: 2026-08-10
+title: Text size now scales the whole app, and follows your device setting
+---
+
+When you had the Aa (for font-size) slider moved to the right, and also increased font-size in your device settings,
+it used to multiply the values, completely breaking the app layout (because the font size became huuuge).
+
+Fixed that, now the font size slider is the only thing that controls the app's text size. It also uses the device's font size as the starting point, so if you have a larger system font, the app will start out larger too.
+
+Also the icons, exercise thumbnails, etc also scale with the text now. Everything scales together!
+
+---
+date: 2026-08-09
+title: Embrace Liftoscript, part 1: Redesign of the "Edit Program Exercise" screen
+---
+
+One of the main sources of confusion and frustration in Liftosaur are the "Program" and "Edit Program Exercise" screens. They provide the UI to edit the program, but the problem is that the UI maps pretty poorly to Liftoscript.
+And Liftoscript is still source of truth. Also, when you edit UI - you have little idea what Liftoscript it'd result to. Users get weird errors they have no idea how to resolve - because errors come from Liftoscript syntax, not UI.
+
+Historically, I tried to hide the complexity of Liftoscript, trying to lower the learning curve. But IMHO it doesn't work - I just need to be honest and upfront that knowing at least some Liftoscript basics is required to use Liftosaur effectively. So, I'm pivoting to the new approach - embracing Liftoscript!
+
+As a first step - now "Edit Program Exercise" is not a screen anymore, it's a bottom sheet, where you can edit Liftoscript. For that, I created a new native code editor from ground up. Typing code generally is not convenient on a phone, so it solves that by having 'structured' editing mode, where you can tap values, elements, and use the action pills to do actions with them. So, kinda a mix of UI and code. You can swipe between elements, and you can double-tap on text to switch to freeform editing. Each element also shows a hint what it means, so hopefully it helps to learn Liftoscript basics easier.
+
+For now, it's only "Edit Program Exercise" screen, but I will work on replacing all the editors in the app with this new native editor.
+
+I understand it's a quite controversial change, so please let me know your thoughts in Discord, r/liftosaur subreddit, or by email at **info@liftosaur.com**.
+
+---
+date: 2026-07-19
+title: Added Sleep & Nutrition tracking
+---
+
+Liftosaur can now import your sleep duration, dietary calories, and protein from Apple Health or Google Health Connect. To turn it on, go to the Me screen, then scroll to "Apple Health" (or "Google Health Connect" on Android), and there enable "Sync Sleep & Nutrition".
+
+There's a new "Sleep & Nutrition" screen you can enter from the Me tab, with a trend graph and history for each metric. The import is read-only and happens on app open, daily aggregated. You can also soft-delete (hide) it from the list, and unhide if necessary.
+
+The data also syncs to your account like the rest of your measurements, so it's available through the [REST API](internal:/docs/api) and the [MCP server](internal:/docs/mcp) as a new `health` measurements category. So you can e.g. ask an AI assistant to correlate your sleep or protein intake with your training performance.
+
+You need an iOS/Android native app update (from App Store / Google Play) to get this feature.
+
+---
+date: 2026-07-17
+title: Tap a crossed-out weight to see why it was rounded
+---
+
+When a set's target shows a crossed-out weight next to another one - that's the app rounding the program's exact weight to what you can actually load with your equipment. It's been a common source of confusion: why is my working weight different from the target? Why is it suddenly 0?
+
+Now the rounded weight is underlined, and you can tap it to get the full explanation: how the target was calculated (e.g. as a percentage of your 1RM), how it was converted between kg and lb, and how it was matched to your equipment - the bar weight, the plates per side, or the closest fixed dumbbell.
+
+If the equipment is marked as "Is Assisting" (like an assisted pull-up machine, where added weight makes the exercise easier), the explanation will call that out too - accidentally enabling it is the usual reason weights unexpectedly drop to 0.
+
+Hopefully that'll help to understand why it crosses out the weights!
+
+---
+date: 2026-07-13
+title: More accurate volume for two-dumbbell exercises
+---
+
+Volume and total weight now count both dumbbells for exercises you load with a pair - like dumbbell shoulder press, bench press, rows, lunges, and split squats. The weight you enter for these is per-dumbbell, so previously we only counted one and undercounted the volume by half. Now it's doubled to reflect the real load moved.
+
+This changes how numbers look in your volume graphs - your dumbbell volume will double compared to before. So, it's somewhat a breaking change.
+
+If a particular exercise doesn't fit (say you do a single-dumbbell variation), you can turn this off per-exercise: go to Exercise Stats, and toggle "Two weights (count both)".
+
+---
+date: 2026-07-10
+title: Added exercise variations (progression ladders)
+---
+
+A single program exercise can now hold multiple movements, and you can switch between them - either automatically as you progress, or by hand. Great for calisthenics progressions, where you graduate from an easier movement to a harder one once you can do enough reps.
+
+List the movements separated by `|` in the exercise name. The current one is marked with `!` (the first is current by default):
+
+```liftoscript
+Split Squat | ! Bulgarian Split Squat | Pistol Squat / 3x8 0lb
+```
+
+To advance automatically, use the new `exerciseVariationIndex` variable in a progress script - it moves to the next movement when your condition is met:
+
+```liftoscript
+Squat | Pistol Squat | Front Squat / 3x8 0lb / progress: custom() {~
+  if (completedReps >= reps) {
+    exerciseVariationIndex += 1
+  }
+~}
+```
+
+You can also add, remove, reorder, and switch variations right from the Edit Program Exercise screen - enable "Exercise Variations" from the 3-dot menu. The sets, reps, and progress logic are shared across all movements; only the movement itself changes.
+
+Note that if you had a custom exercise with `|` or `!` in the name, it will be replaced to `-` character. If you program used `!` or `|` in the exercise names - you may need to tweak it, there's a migration that tries to fix it automatically, but it may miss some cases.
+
+---
+date: 2026-07-01
+title: Added time-based exercises and intervals/circuits support
+---
+
+You can now time the set itself, not just the rest after it. Great for planks, timed cardio, or any "hold for X seconds" exercise. Use the `setTimer|restTimer` syntax:
+
+```liftoscript
+Plank / 3x1 0lb 60s|30s
+```
+
+That's 3 sets of plank, holding each for 60s, then resting 30s. Add `+` to count up past the target instead of stopping automatically (like `30s+|60s`). Add `auto` to auto-advance to the next set when the rest ends - which is how you build circuits like EMOM or Tabata:
+
+```liftoscript
+// EMOM - 5 rounds, 5 reps, 1-minute window
+Power Clean / 5x5 135lb 60s|0s auto
+// Tabata - 8 rounds of 20s work / 10s rest
+Squat, Bodyweight / 8x1+ 0lb 20s|10s auto
+```
+
+In the UI (in the app, in Live Activity / Live Update, and in Apple Watch as well), you'll get a set timer modal if the current set has time.
+
+Read more in the [docs](internal:/docs/liftoscript). You need an iOS/Android native app update (from App Store / Google Play) to get this feature.
+
+---
+date: 2026-06-17
+title: Added Apple Watch complications
+---
+
+To get them - update the app from App Store
+
+---
+date: 2026-06-15
+title: Added API / MCP for body measurements
+---
+
+Now you can manage your body measurements through the API and MCP server - bodyweight, bodyfat, and body parts (neck, chest, waist, biceps, thighs, and the rest).
+
+Read your full measurement history, record new values (with a custom date if you're backfilling), edit a value, or delete one - all from an AI assistant or directly over the REST API.
+
+---
+date: 2026-06-14
+title: Added API / MCP for the equipment and exercise data
+---
+
+Now you can manage your gyms and equipment through API and MCP, as well as managing the exercise data:
+
+* 1RM value
+* Muscle overrides
+* Equipment assigned to exercises
+* Default rounding
+* Whether the exercise is unilateral
+* Exercise persistent notes
+
+---
+date: 2026-06-13
+title: Added subscription management to the Account screen
+---
+
+It was somewhat confusing that you couldn't see your current subscription status within the app, so I added it
+to the Account screen. So now you see what's your subscription status there, and can manage it from there as well.
 
 ---
 date: 2026-06-08

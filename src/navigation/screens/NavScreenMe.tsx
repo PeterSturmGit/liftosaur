@@ -2,13 +2,17 @@ import { JSX, useMemo } from "react";
 import { View } from "react-native";
 import { useRoute } from "@react-navigation/native";
 import { useAppState } from "../StateContext";
-import { buildNavCommon } from "../utils";
+import { buildNavCommon, programEditsOfExistingPrograms } from "../utils";
 import { NavScreenContent } from "../NavScreenContent";
 import { ScreenSettings as ScreenSettingsComponent } from "../../components/screenSettings";
 import { ScreenAccount as ScreenAccountComponent } from "../../components/screenAccount";
 import { ScreenApiKeys as ScreenApiKeysComponent } from "../../components/screenApiKeys";
 import { ScreenTimers as ScreenTimersComponent } from "../../components/screenTimers";
+import { ScreenRm1Formula } from "../../components/screenRm1Formula";
+import { Rm1Formula_fromSettings } from "../../models/rm1Formula";
+import { ScreenNotifications } from "../../components/screenNotifications";
 import { ScreenEquipment } from "../../components/screenEquipment";
+import { ScreenEquipmentDetail } from "../../components/screenEquipmentDetail";
 import { ScreenGyms as ScreenGymsComponent } from "../../components/screenGyms";
 import { ScreenExercises as ScreenExercisesComponent } from "../../components/screenExercises";
 import { ScreenAppleHealthSettings as ScreenAppleHealthSettingsComponent } from "../../components/screenAppleHealthSettings";
@@ -16,10 +20,12 @@ import { ScreenGoogleHealthSettings as ScreenGoogleHealthSettingsComponent } fro
 import { ScreenMuscleGroups as ScreenMuscleGroupsComponent } from "../../components/screenMuscleGroups";
 import { ScreenStats as ScreenStatsComponent } from "../../components/screenStats";
 import { ScreenMeasurements as ScreenMeasurementsComponent } from "../../components/screenMeasurements";
+import { ScreenSleepNutrition as ScreenSleepNutritionComponent } from "../../components/screenSleepNutrition";
+import { SocialState_pendingRequestCount, SocialState_unseenProgramEdits } from "../../models/socialState";
 import { ScreenExerciseStats as ScreenExerciseStatsComponent } from "../../components/screenExerciseStats";
 import { ScreenRecentImports as ScreenRecentImportsComponent } from "../../components/screenRecentImports";
 import { ScreenImportPreview as ScreenImportPreviewComponent } from "../../components/screenImportPreview";
-import { Program_getProgram } from "../../models/program";
+import { Program_getCurrentOrEmpty, Program_getProgram } from "../../models/program";
 import { Exercise_find, Exercise_toKey } from "../../models/exercise";
 import { Equipment_getEquipmentOfGym } from "../../models/equipment";
 import { Thunk_pullScreen } from "../../ducks/thunks";
@@ -36,6 +42,8 @@ export function NavScreenSettings(): JSX.Element {
   const currentProgram =
     state.storage.currentProgramId != null ? Program_getProgram(state, state.storage.currentProgramId) : undefined;
   const isOngoingProgress = (state.storage.progress?.length ?? 0) > 0;
+  const pendingFollowRequests = SocialState_pendingRequestCount(state.social, state.user?.id);
+  const unseenProgramEdits = SocialState_unseenProgramEdits(programEditsOfExistingPrograms(state));
   const navCommon = useMemo(
     () => ({
       loading,
@@ -44,8 +52,10 @@ export function NavScreenSettings(): JSX.Element {
       isOngoingProgress,
       stats,
       userId: user?.id,
+      pendingFollowRequests,
+      unseenProgramEdits,
     }),
-    [loading, currentProgram, settings, isOngoingProgress, stats, user]
+    [loading, currentProgram, settings, isOngoingProgress, stats, user, pendingFollowRequests, unseenProgramEdits]
   );
   return (
     <NavScreenContent>
@@ -74,7 +84,24 @@ export function NavScreenAccount(): JSX.Element {
         dispatch={dispatch}
         email={state.user?.email}
         userId={state.user?.id}
+        nosync={state.nosync}
         storage={state.storage}
+        subscriptionStatus={state.subscriptionStatus}
+        subscriptionStatusLoading={state.subscriptionStatusLoading}
+        ownedLifetime={state.ownedLifetime}
+      />
+    </NavScreenContent>
+  );
+}
+
+export function NavScreenNotifications(): JSX.Element {
+  const { state, dispatch } = useAppState();
+  return (
+    <NavScreenContent>
+      <ScreenNotifications
+        dispatch={dispatch}
+        settings={state.storage.settings}
+        subscription={state.storage.subscription}
       />
     </NavScreenContent>
   );
@@ -87,6 +114,28 @@ export function NavScreenTimers(): JSX.Element {
     <NavScreenContent>
       <ScreenTimersComponent navCommon={navCommon} dispatch={dispatch} timers={state.storage.settings.timers} />
     </NavScreenContent>
+  );
+}
+
+export function NavScreenRm1Formula(): JSX.Element {
+  const { state, dispatch } = useAppState();
+  return (
+    <NavScreenContent>
+      <ScreenRm1Formula dispatch={dispatch} formula={Rm1Formula_fromSettings(state.storage.settings)} />
+    </NavScreenContent>
+  );
+}
+
+export function NavScreenEquipmentDetail(): JSX.Element {
+  const { state, dispatch } = useAppState();
+  const route = useRoute<{ key: string; name: "equipmentDetail"; params: { gymId: string; equipmentId: string } }>();
+  return (
+    <ScreenEquipmentDetail
+      gymId={route.params.gymId}
+      equipmentId={route.params.equipmentId}
+      settings={state.storage.settings}
+      dispatch={dispatch}
+    />
   );
 }
 
@@ -125,11 +174,7 @@ export function NavScreenGyms(): JSX.Element {
 export function NavScreenExercises(): JSX.Element {
   const { state, dispatch } = useAppState();
   const navCommon = buildNavCommon(state);
-  const currentProgram =
-    state.storage.currentProgramId != null ? Program_getProgram(state, state.storage.currentProgramId) : undefined;
-  if (currentProgram == null) {
-    throw new Error("Opened 'exercises' screen, but 'currentProgram' is null");
-  }
+  const currentProgram = Program_getCurrentOrEmpty(state.storage.programs, state.storage.currentProgramId);
   return (
     <NavScreenContent>
       <ScreenExercisesComponent
@@ -205,6 +250,22 @@ export function NavScreenMeasurements(): JSX.Element {
         settings={state.storage.settings}
         stats={state.storage.stats}
         initialKey={route.params?.key}
+      />
+    </NavScreenContent>
+  );
+}
+
+export function NavScreenSleepNutrition(): JSX.Element {
+  const { state, dispatch } = useAppState();
+  const navCommon = buildNavCommon(state);
+  return (
+    <NavScreenContent>
+      <ScreenSleepNutritionComponent
+        navCommon={navCommon}
+        dispatch={dispatch}
+        settings={state.storage.settings}
+        subscription={state.storage.subscription}
+        stats={state.storage.stats}
       />
     </NavScreenContent>
   );

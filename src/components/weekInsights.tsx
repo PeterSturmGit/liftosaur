@@ -2,23 +2,25 @@ import { JSX } from "react";
 import { View, Pressable } from "react-native";
 import { Text } from "./primitives/text";
 import { IHistoryRecord, ISettings, ISubscription } from "../types";
-import { WeekInsightsUtils_calculateSetResults } from "../utils/weekInsightsUtils";
+import {
+  WeekInsightsUtils_calculateSetResults,
+  WeekInsightsUtils_ungroupedMuscleSets,
+} from "../utils/weekInsightsUtils";
 import { IconFire } from "./icons/iconFire";
 import { Tailwind_colors } from "../utils/tailwindConfig";
 import { LinkButton } from "./linkButton";
 import { IPersonalRecords, History_getNumberOfPersonalRecords } from "../models/history";
 import { StringUtils_pluralize } from "../utils/string";
 import { ISetResults } from "../pages/planner/models/types";
-import { PlannerWeekMuscles } from "../pages/planner/components/plannerWeekMuscles";
-import { colorPctValue, PlannerSetSplit } from "../pages/planner/components/plannerStats";
-import { ObjectUtils_keys } from "../utils/object";
+import { PlannerSetSplit } from "../pages/planner/components/plannerStats";
+import { MuscleGroupSets } from "./muscleGroupSets";
+import { MuscleRangeDisplay_pctColor } from "../models/muscleRangeDisplay";
 import { PersonalRecords } from "./personalRecords";
 import { Subscriptions_hasSubscription } from "../utils/subscriptions";
 import { IconCrown } from "./icons/iconCrown";
 import { IDispatch } from "../ducks/types";
 import { Thunk_pushScreen } from "../ducks/thunks";
 import { DateUtils_firstDayOfWeekTimestamp, DateUtils_formatRange } from "../utils/date";
-import { Muscle_getMuscleGroupName } from "../models/muscle";
 import { navigateToModal } from "../navigation/navigationService";
 
 interface IWeekInsightsProps {
@@ -51,7 +53,7 @@ export function WeekInsights(props: IWeekInsightsProps): JSX.Element {
           props.dispatch(Thunk_pushScreen("subscription"));
         }}
       >
-        <View className="flex-row items-center h-8 gap-1" style={{ marginBottom: 3 }}>
+        <View className="flex-row items-center h-scaled-8 gap-1" style={{ marginBottom: 3 }}>
           <IconCrown size={16} color={Tailwind_colors().yellow[600]} />
           <Text className="text-sm font-semibold text-icon-yellow" style={{ marginTop: 3 }}>
             See Week Insights
@@ -168,7 +170,7 @@ export function WeekInsightsDetails(props: IWeekInsightsDetailsProps): JSX.Eleme
         <Text className="text-sm">
           <Text className="text-sm text-text-secondary">Strength: </Text>
           <Text
-            className={`text-sm ${colorPctValue(setResults.total, setResults.strength, props.settings.planner.strengthSetsPct)}`}
+            className={`text-sm ${MuscleRangeDisplay_pctColor(setResults.total, setResults.strength, props.settings.planner.strengthSetsPct)}`}
           >
             {setResults.strength}
             {setResults.total > 0 ? `, ${Math.round((setResults.strength * 100) / setResults.total)}%` : ""}
@@ -179,7 +181,7 @@ export function WeekInsightsDetails(props: IWeekInsightsDetailsProps): JSX.Eleme
         <Text className="text-sm">
           <Text className="text-sm text-text-secondary">Hypertrophy: </Text>
           <Text
-            className={`text-sm ${colorPctValue(
+            className={`text-sm ${MuscleRangeDisplay_pctColor(
               setResults.total,
               setResults.hypertrophy,
               props.settings.planner.hypertrophySetsPct
@@ -250,28 +252,12 @@ export function WeekInsightsDetails(props: IWeekInsightsDetailsProps): JSX.Eleme
           </Text>
         </View>
       </View>
-      <View className="flex-row items-center mt-2">
-        <View className="flex-1">
-          {ObjectUtils_keys(setResults.muscleGroup).map((muscleGroup) => {
-            return (
-              <Text key={muscleGroup} className="text-sm">
-                <Text className="text-sm text-text-secondary">
-                  {Muscle_getMuscleGroupName(muscleGroup, props.settings)}:
-                </Text>{" "}
-                <PlannerSetSplit
-                  split={setResults.muscleGroup[muscleGroup]}
-                  settings={props.settings}
-                  shouldIncludeFrequency={true}
-                  muscle={muscleGroup}
-                  textSize="text-sm"
-                />
-              </Text>
-            );
-          })}
-        </View>
-        <View className="w-20 mb-2">
-          <PlannerWeekMuscles settings={props.settings} data={setResults.muscleGroup} />
-        </View>
+      <View className="mt-2">
+        <MuscleGroupSets
+          muscleGroup={setResults.muscleGroup}
+          ungroupedMuscleSets={WeekInsightsUtils_ungroupedMuscleSets(props.thisWeekHistory, props.settings)}
+          settings={props.settings}
+        />
       </View>
       <View className="mt-2">
         <LinkButton

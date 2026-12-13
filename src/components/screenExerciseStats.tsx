@@ -5,12 +5,12 @@ import { IDispatch } from "../ducks/types";
 import { IExerciseType, IHistoryRecord, IProgram, ISettings, ISubscription } from "../types";
 import { INavCommon, updateSettings } from "../models/state";
 import {
-  History_collectMinAndMaxTime,
   History_collectAllUsedExerciseTypes,
   History_collectAllHistoryRecordsOfExerciseType,
   History_collectWeightPersonalRecord,
   History_collect1RMPersonalRecord,
 } from "../models/history";
+import { Rm1Formula_fromSettings } from "../models/rm1Formula";
 import { useNavOptions } from "../navigation/useNavOptions";
 import {
   IExercise,
@@ -39,10 +39,12 @@ import { ExerciseAllTimePRs } from "./exerciseAllTimePRs";
 import { ExerciseHistory } from "./exerciseHistory";
 import { MarkdownEditorBorderless } from "./markdownEditorBorderless";
 import { GroupHeader } from "./groupHeader";
+import { ExerciseWarmupDefaultsEditor } from "./exerciseWarmupDefaultsEditor";
 import { StringUtils_capitalize } from "../utils/string";
 import { Muscle_getMuscleGroupName } from "../models/muscle";
 import { navigateToModal } from "../navigation/navigationService";
 import { Dialog_confirm } from "../utils/dialog";
+import { useDashboardEvaluation } from "./dashboard/dashboardEvaluation";
 
 interface IProps {
   exerciseType: IExerciseType;
@@ -75,18 +77,17 @@ export function ScreenExerciseStats(props: IProps): JSX.Element {
   );
 
   const units = settings.units;
+  const formula = Rm1Formula_fromSettings(settings);
   const collectorResult = useMemo(() => {
     const historyCollector = Collector.build(rawHistory)
-      .addFn(History_collectMinAndMaxTime())
       .addFn(History_collectAllUsedExerciseTypes())
       .addFn(History_collectAllHistoryRecordsOfExerciseType(exerciseType))
       .addFn(History_collectWeightPersonalRecord(exerciseType, units))
-      .addFn(History_collect1RMPersonalRecord(exerciseType, units));
+      .addFn(History_collect1RMPersonalRecord(exerciseType, units, formula));
     return historyCollector.run();
-  }, [rawHistory, exerciseType, units]);
+  }, [rawHistory, exerciseType, units, formula]);
 
   const [
-    { maxTime: maxX, minTime: minX },
     _exerciseTypes,
     unsortedHistory,
     { maxWeight, maxWeightHistoryRecord },
@@ -152,6 +153,7 @@ export function ScreenExerciseStats(props: IProps): JSX.Element {
     [fullExercise.id, settings.exercises]
   );
   const exerciseKey = useMemo(() => Exercise_toKey(exerciseType), [exerciseType]);
+  const evaluation = useDashboardEvaluation();
   const fullName = useMemo(() => Exercise_fullName(fullExercise, settings), [fullExercise, settings]);
   const isInteractive = useMemo(() => Subscriptions_hasSubscription(props.subscription), [props.subscription]);
 
@@ -165,7 +167,7 @@ export function ScreenExerciseStats(props: IProps): JSX.Element {
   );
 
   return (
-    <View className="px-4">
+    <View className="px-gutter">
       <Text className="text-xl font-bold">{fullName}</Text>
       <Text className="text-xs text-text-secondary">{isCustom ? "Custom exercise" : "Built-in exercise"}</Text>
       <View className="py-2">
@@ -208,6 +210,8 @@ export function ScreenExerciseStats(props: IProps): JSX.Element {
         show1RM={true}
       />
 
+      <ExerciseWarmupDefaultsEditor exerciseType={exerciseType} settings={settings} dispatch={dispatch} />
+
       <View data-testid="exercise-stats-image" testID="exercise-stats-image">
         <ExerciseImage settings={settings} key={exerciseKey} exerciseType={exerciseType} size="large" />
       </View>
@@ -215,14 +219,10 @@ export function ScreenExerciseStats(props: IProps): JSX.Element {
         <View data-testid="exercise-stats-graph" testID="exercise-stats-graph" className="relative">
           <Locker topic="Graphs" dispatch={dispatch} blur={8} subscription={props.subscription} />
           <GraphExercise
-            isSameXAxis={false}
-            minX={Math.round(minX / 1000)}
-            maxX={Math.round(maxX / 1000)}
-            isWithOneRm={true}
+            id={`exercise-stats-graph-${exerciseKey}`}
             key={exerciseKey}
             settings={settings}
-            isWithProgramLines={true}
-            history={rawHistory}
+            evaluation={evaluation}
             exercise={exerciseType}
             initialType={settings.graphsSettings.defaultType}
             dispatch={dispatch}
@@ -232,10 +232,22 @@ export function ScreenExerciseStats(props: IProps): JSX.Element {
       )}
       {showPrs && (
         <View className="mt-8">
-          <ExerciseAllTimePRs maxWeight={maxWeightProp} max1RM={max1RMProp} settings={settings} dispatch={dispatch} />
+          <ExerciseAllTimePRs
+            exerciseType={exerciseType}
+            maxWeight={maxWeightProp}
+            max1RM={max1RMProp}
+            settings={settings}
+            dispatch={dispatch}
+          />
         </View>
       )}
-      <ExerciseHistory exerciseType={exerciseType} settings={settings} dispatch={dispatch} history={history} />
+      <ExerciseHistory
+        exerciseType={exerciseType}
+        settings={settings}
+        dispatch={dispatch}
+        history={history}
+        source="stats"
+      />
     </View>
   );
 }

@@ -2,11 +2,13 @@ import fetch from "node-fetch";
 import JWT from "jsonwebtoken";
 import { IDI } from "./di";
 import { SubscriptionDetailsDao, ISubscriptionDetailsDao } from "../dao/subscriptionDetailsDao";
-import { PaymentDao } from "../dao/paymentDao";
-import { IAppleTransaction, IAppleTransactionHistory, Subscriptions } from "./subscriptions";
+import { IPaymentDao, PaymentDao } from "../dao/paymentDao";
+import { IAppleTransaction, IAppleTransactionHistory, IGooglePaymentInfoV2, Subscriptions } from "./subscriptions";
 import { AppleJWTVerifier } from "./appleJwtVerifier";
 import { UserDao, ILimitedUserDao } from "../dao/userDao";
 import { convertGooglePriceToNumber } from "./googlePaymentProcessor";
+import { CouponDao } from "../dao/couponDao";
+import { ApplePaymentAttribution_apply } from "./applePaymentAttribution";
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -83,7 +85,8 @@ export class PaymentReconciler {
     const appleSubscriptions = allSubscriptionDetails.filter((s) => s.type === "apple" && s.originalTransactionId);
     const googleSubscriptions = allSubscriptionDetails.filter((s) => s.type === "google" && s.originalTransactionId);
 
-    await this.reconcileApple(appleSubscriptions, existingTxIds, result);
+    const existingByTxId = new Map(allPayments.map((p) => [p.transactionId, p]));
+    await this.reconcileApple(appleSubscriptions, existingByTxId, result);
     await this.reconcileGoogle(googleSubscriptions, existingTxIds, result);
 
     this.di.log.log("Reconciler: Reconciliation complete", JSON.stringify(result));
@@ -181,12 +184,23 @@ export class PaymentReconciler {
     for (const tokenString of tokenStrings) {
       try {
         const { token, productId } = JSON.parse(tokenString) as { token: string; productId: string };
-        const purchaseDetails = await this.subscriptionsUtil.getGooglePurchaseTokenJson(token, productId);
-        if (!purchaseDetails || "error" in purchaseDetails) {
-          continue;
+        let info: ISubscriptionDetailsDao | undefined;
+        if (productId.indexOf("lifetime") !== -1) {
+          // Only mint a lifetime details row for a genuinely active purchase — an error body or a
+          // canceled/refunded product must NOT create a far-future-expires row that the hasSubscription
+          // fallback (expires > now) would then grant on.
+          const pv2 = await this.subscriptionsUtil.getGoogleProductV2(token);
+          info =
+            pv2 && this.subscriptionsUtil.isGoogleProductV2Active(pv2)
+              ? this.subscriptionsUtil.getGoogleProductVerificationInfoV2(user.id, pv2, token)
+              : undefined;
+        } else {
+          // Resolve PENDING_PURCHASE_CANCELED to the real subscription (via linkedPurchaseToken).
+          const resolved = await this.subscriptionsUtil.getGoogleSubscriptionV2Resolved(token);
+          info = resolved
+            ? this.subscriptionsUtil.getGoogleVerificationInfoV2(user.id, resolved.json, resolved.token)
+            : undefined;
         }
-
-        const info = await this.subscriptionsUtil.getGoogleVerificationInfo(user.id, purchaseDetails, tokenString);
         if (!info) {
           continue;
         }
@@ -211,7 +225,7 @@ export class PaymentReconciler {
 
   private async reconcileApple(
     subscriptions: ISubscriptionDetailsDao[],
-    existingTxIds: Set<string>,
+    existingByTxId: ReadonlyMap<string, IPaymentDao>,
     result: IReconciliationResult
   ): Promise<void> {
     this.di.log.log(`Reconciler: Reconciling ${subscriptions.length} Apple subscriptions`);
@@ -232,6 +246,12 @@ export class PaymentReconciler {
       return true;
     });
 
+    let affiliateIds: ReadonlySet<string> | undefined;
+    try {
+      affiliateIds = await new CouponDao(this.di).getAffiliateIds();
+    } catch (error) {
+      result.errors.push(`Apple: affiliate ids unavailable, offer attribution skipped: ${error}`);
+    }
     const BATCH_SIZE = 10;
     for (let batchStart = 0; batchStart < uniqueSubscriptions.length; batchStart += BATCH_SIZE) {
       const batch = uniqueSubscriptions.slice(batchStart, batchStart + BATCH_SIZE);
@@ -240,7 +260,7 @@ export class PaymentReconciler {
       );
 
       const batchResults = await Promise.all(
-        batch.map((sub) => this.reconcileOneAppleSub(sub, appleToken, jwtVerifier, existingTxIds))
+        batch.map((sub) => this.reconcileOneAppleSub(sub, appleToken, jwtVerifier, existingByTxId, affiliateIds))
       );
 
       for (const br of batchResults) {
@@ -250,6 +270,7 @@ export class PaymentReconciler {
         if (br.error) {
           result.errors.push(br.error);
         }
+        result.errors.push(...br.attributionErrors);
       }
     }
   }
@@ -258,14 +279,22 @@ export class PaymentReconciler {
     sub: ISubscriptionDetailsDao,
     appleToken: string,
     jwtVerifier: AppleJWTVerifier,
-    existingTxIds: Set<string>
-  ): Promise<{ checked: number; added: number; error?: string }> {
+    existingByTxId: ReadonlyMap<string, IPaymentDao>,
+    affiliateIds: ReadonlySet<string> | undefined
+  ): Promise<{ checked: number; added: number; error?: string; attributionErrors: string[] }> {
     let checked = 0;
     let added = 0;
+    const attributionErrors: string[] = [];
+    const attribute = async (tx: IAppleTransaction): Promise<void> => {
+      const attributionError = await this.attributeAppleOffer(tx, sub.userId, affiliateIds);
+      if (attributionError) {
+        attributionErrors.push(attributionError);
+      }
+    };
     try {
       const allTransactions = await this.fetchAllAppleTransactions(sub.originalTransactionId!, appleToken);
       if (!allTransactions || allTransactions.length === 0) {
-        return { checked, added };
+        return { checked, added, attributionErrors };
       }
 
       for (const signedTx of allTransactions) {
@@ -274,7 +303,12 @@ export class PaymentReconciler {
         if (!tx) {
           continue;
         }
-        if (existingTxIds.has(tx.transactionId)) {
+        const existing = existingByTxId.get(tx.transactionId);
+        if (existing) {
+          if (!this.dryRun && !existing.inAppOwnershipType && tx.inAppOwnershipType) {
+            await this.paymentDao.setOwnershipType(existing, tx.inAppOwnershipType);
+          }
+          await attribute(tx);
           continue;
         }
         if ((tx.purchaseDate || 0) < PAYMENT_TRACKING_START) {
@@ -303,14 +337,33 @@ export class PaymentReconciler {
             isFreeTrialPayment: tx.offerDiscountType === "FREE_TRIAL",
             subscriptionStartTimestamp: tx.originalPurchaseDate,
             offerIdentifier: tx.offerIdentifier,
+            isTest: tx.environment === "Sandbox",
+            inAppOwnershipType: tx.inAppOwnershipType,
           });
           this.di.log.log(`Reconciler: Added Apple payment ${tx.transactionId} for user ${sub.userId}`);
+          await attribute(tx);
         }
       }
     } catch (error) {
-      return { checked, added, error: `Apple ${sub.originalTransactionId}: ${error}` };
+      return { checked, added, error: `Apple ${sub.originalTransactionId}: ${error}`, attributionErrors };
     }
-    return { checked, added };
+    return { checked, added, attributionErrors };
+  }
+
+  private async attributeAppleOffer(
+    tx: IAppleTransaction,
+    userId: string,
+    affiliateIds: ReadonlySet<string> | undefined
+  ): Promise<string | undefined> {
+    if (this.dryRun || !affiliateIds || !tx.offerIdentifier) {
+      return undefined;
+    }
+    const attribution = await ApplePaymentAttribution_apply(this.di, {
+      transaction: tx,
+      fallbackUserId: userId,
+      affiliateIds,
+    });
+    return attribution.status === "failed" ? `Apple offer attribution failed for ${tx.transactionId}` : undefined;
   }
 
   private async generateAppleToken(): Promise<string | undefined> {
@@ -439,19 +492,16 @@ export class PaymentReconciler {
       const purchaseToken = sub.originalTransactionId!;
       const productId = GOOGLE_PRODUCT_IDS[sub.product]!;
 
-      const purchaseDetails = await this.subscriptionsUtil.getGooglePurchaseTokenJson(purchaseToken, productId);
-      if (!purchaseDetails || "error" in purchaseDetails) {
-        return {
-          added: 0,
-          error: `Google: Failed to verify token for user ${sub.userId}: ${JSON.stringify(purchaseDetails)}`,
-        };
+      const info = await this.subscriptionsUtil.getGooglePaymentInfoV2(purchaseToken, productId);
+      if (!info) {
+        return { added: 0, error: `Google: Failed to verify token for user ${sub.userId}` };
       }
 
-      if (purchaseDetails.kind === "androidpublisher#productPurchase") {
-        return this.reconcileGoogleProduct(sub, purchaseDetails, existingTxIds);
+      if (info.kind === "product") {
+        return this.reconcileGoogleProduct(sub, info, existingTxIds);
       }
 
-      return this.reconcileGoogleSubscription(sub, purchaseDetails, purchaseToken, productId, existingTxIds);
+      return this.reconcileGoogleSubscription(sub, info, purchaseToken, productId, existingTxIds);
     } catch (error) {
       return { added: 0, error: `Google ${sub.originalTransactionId}: ${error}` };
     }
@@ -459,14 +509,15 @@ export class PaymentReconciler {
 
   private async reconcileGoogleProduct(
     sub: ISubscriptionDetailsDao,
-    purchaseDetails: { purchaseTimeMillis: number; orderId: string; kind: "androidpublisher#productPurchase" },
+    info: IGooglePaymentInfoV2,
     existingTxIds: Set<string>
   ): Promise<{ added: number; error?: string }> {
-    const orderId = purchaseDetails.orderId;
+    const orderId = info.orderId;
+    const purchaseTimeMs = info.purchaseTimeMs ?? 0;
     if (!orderId || existingTxIds.has(orderId)) {
       return { added: 0 };
     }
-    if (Number(purchaseDetails.purchaseTimeMillis) < PAYMENT_TRACKING_START) {
+    if (purchaseTimeMs < PAYMENT_TRACKING_START) {
       return { added: 0 };
     }
 
@@ -489,7 +540,7 @@ export class PaymentReconciler {
     } else {
       await this.paymentDao.addIfNotExists({
         userId: sub.userId,
-        timestamp: Number(purchaseDetails.purchaseTimeMillis),
+        timestamp: purchaseTimeMs,
         originalTransactionId: sub.originalTransactionId!,
         transactionId: orderId,
         productId: GOOGLE_PRODUCT_IDS[sub.product]!,
@@ -500,7 +551,8 @@ export class PaymentReconciler {
         source: "reconciler",
         paymentType: "purchase",
         isFreeTrialPayment: false,
-        subscriptionStartTimestamp: Number(purchaseDetails.purchaseTimeMillis),
+        subscriptionStartTimestamp: purchaseTimeMs,
+        isTest: info.isTest,
       });
       this.di.log.log(`Reconciler: Added Google product payment ${orderId} for user ${sub.userId}`);
     }
@@ -510,31 +562,18 @@ export class PaymentReconciler {
   // Google renewal orderIds follow: GPA.xxxx (initial), GPA.xxxx..0 (1st renewal), GPA.xxxx..1, etc.
   private async reconcileGoogleSubscription(
     sub: ISubscriptionDetailsDao,
-    purchaseDetails: {
-      orderId: string;
-      priceCurrencyCode: string;
-      priceAmountMicros: string;
-      startTimeMillis: string;
-      linkedPurchaseToken?: string;
-      paymentState?: number;
-      introductoryPriceInfo?: { introductoryPriceAmountMicros?: string };
-      kind: "androidpublisher#subscriptionPurchase";
-    },
+    info: IGooglePaymentInfoV2,
     purchaseToken: string,
     productId: string,
     existingTxIds: Set<string>
   ): Promise<{ added: number; error?: string }> {
-    const currentOrderId = purchaseDetails.orderId;
+    const currentOrderId = info.orderId;
     if (!currentOrderId) {
       return { added: 0 };
     }
 
-    const originalTransactionId = purchaseDetails.linkedPurchaseToken || purchaseToken;
-    const subscriptionStartTimestamp =
-      purchaseDetails.startTimeMillis != null ? Number(purchaseDetails.startTimeMillis) : undefined;
-    const isFreeTrialPayment =
-      purchaseDetails.paymentState === 2 ||
-      purchaseDetails.introductoryPriceInfo?.introductoryPriceAmountMicros === "0";
+    const originalTransactionId = info.originalTransactionId;
+    const subscriptionStartTimestamp = info.startTimeMs;
 
     const baseOrderId = currentOrderId.replace(/\.\.\d+$/, "");
     const renewalMatch = currentOrderId.match(/\.\.(\d+)$/);
@@ -570,11 +609,13 @@ export class PaymentReconciler {
 
       let amount = 0;
       let tax: number | undefined;
-      let currency = purchaseDetails.priceCurrencyCode || "USD";
+      let currency = info.currency || "USD";
       let offerIdentifier: string | undefined;
+      let orderTotalResolved = false;
       if (orderInfo.total) {
         amount = convertGooglePriceToNumber(orderInfo.total);
         currency = orderInfo.total.currencyCode || currency;
+        orderTotalResolved = true;
       }
       if (orderInfo.tax) {
         tax = convertGooglePriceToNumber(orderInfo.tax);
@@ -601,9 +642,11 @@ export class PaymentReconciler {
           type: "google",
           source: "reconciler",
           paymentType,
-          isFreeTrialPayment: paymentType === "purchase" && isFreeTrialPayment,
+          // Free trial = a zero ACTUAL charge (resolved Orders total), not a missing/failed lookup.
+          isFreeTrialPayment: orderTotalResolved && amount === 0,
           subscriptionStartTimestamp,
           offerIdentifier,
+          isTest: info.isTest,
         });
         this.di.log.log(`Reconciler: Added Google ${paymentType} ${orderId} for user ${sub.userId}`);
       }

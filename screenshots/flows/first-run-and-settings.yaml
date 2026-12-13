@@ -1,0 +1,34 @@
+appId: ${APP_ID}
+---
+- launchApp:
+    stopApp: true
+- extendedWaitUntil:
+    visible: "Get started"
+    timeout: 20000
+- takeScreenshot: first-run-and-settings-welcome
+- tapOn: "Get started"
+- takeScreenshot: first-run-and-settings-units
+- tapOn: "Continue"
+- takeScreenshot: first-run-and-settings-equipment
+- runFlow: lib/login.yaml
+- tapOn:
+    id: footer-me
+- takeScreenshot: first-run-and-settings-me
+- scrollUntilVisible:
+    element:
+      id: menu-item-theme
+    direction: DOWN
+    centerElement: true
+- takeScreenshot: first-run-and-settings-appearance
+- tapOn:
+    id: menu-item-theme
+    point: "92%, 50%"
+- waitForAnimationToEnd
+- tapOn: "Dark"
+- waitForAnimationToEnd
+- takeScreenshot: first-run-and-settings-dark-mode
+- tapOn:
+    id: menu-item-theme
+    point: "92%, 50%"
+- waitForAnimationToEnd
+- tapOn: "System"
